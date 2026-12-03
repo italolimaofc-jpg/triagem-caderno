@@ -5,6 +5,14 @@ import { CLASSE_BOTAO } from '../ui/Editor';
 import { PainelAuditoria } from '../ui/PainelAuditoria';
 
 export const Route = createFileRoute('/')({
+  head: () => ({ meta: [
+    { title: 'Enviar questões — Triagem Caderno' },
+    { name: 'description', content: 'Extraia questões de PDF ou Markdown no navegador para o JSON do Caderno.' },
+    { property: 'og:title', content: 'Enviar questões — Triagem Caderno' },
+    { property: 'og:description', content: 'Extraia questões de PDF ou Markdown no navegador para o JSON do Caderno.' },
+    { property: 'og:type', content: 'website' },
+    { name: 'twitter:card', content: 'summary_large_image' },
+  ] }),
   component: PaginaInicial,
 });
 

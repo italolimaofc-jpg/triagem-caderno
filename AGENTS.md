@@ -30,3 +30,4 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - tsconfig: noUncheckedIndexedAccess and exactOptionalPropertyTypes are off — the externally generated core (parser/pdf) was written without them.
+- Keep partial V/F selections in an editor-local draft keyed to the question, type, item count and saved answer; only save complete sequences so existing validation and export remain unchanged.

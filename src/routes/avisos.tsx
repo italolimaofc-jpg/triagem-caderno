@@ -6,6 +6,14 @@ import { TODOS_AVISOS, type Aviso } from '../types';
 import { AlertaConflitoArea, CLASSE_BOTAO, CLASSE_INPUT, ChipAviso, Editor } from '../ui/Editor';
 
 export const Route = createFileRoute('/avisos')({
+  head: () => ({ meta: [
+    { title: 'Avisos de extração — Triagem Caderno' },
+    { name: 'description', content: 'Confira os avisos das questões e resolva conflitos de classificação.' },
+    { property: 'og:title', content: 'Avisos de extração — Triagem Caderno' },
+    { property: 'og:description', content: 'Confira os avisos das questões e resolva conflitos de classificação.' },
+    { property: 'og:type', content: 'website' },
+    { name: 'twitter:card', content: 'summary_large_image' },
+  ] }),
   component: PaginaAvisos,
 });
 

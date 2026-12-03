@@ -11,6 +11,8 @@ export const Route = createFileRoute("/revisar")({
       { name: "description", content: "Revise, corrija e edite em lote as questões extraídas." },
       { property: "og:title", content: "Revisar questões — Triagem Caderno" },
       { property: "og:description", content: "Revise, corrija e edite em lote as questões extraídas." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Revisar,

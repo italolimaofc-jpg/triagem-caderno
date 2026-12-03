@@ -154,10 +154,25 @@ export function Editor({ questao }: { questao: Questao }) {
     patch({ alternativas: restantes, resposta: '' });
   };
 
-  const marcasVf = questao.resposta ? questao.resposta.split('-') : [];
+  const [rascunhoVf, setRascunhoVf] = useState<{
+    id: string;
+    tipo: TipoQuestao;
+    total: number;
+    resposta: string;
+    marcas: string[];
+  } | null>(null);
+  const marcasVf =
+    rascunhoVf?.id === questao.id &&
+    rascunhoVf.tipo === questao.tipo &&
+    rascunhoVf.total === questao.alternativas.length &&
+    rascunhoVf.resposta === questao.resposta
+      ? rascunhoVf.marcas
+      : questao.resposta.split('-');
   const mudarMarcaVf = (i: number, marca: string) => {
     const marcas = questao.alternativas.map((_, j) => (j === i ? marca : (marcasVf[j] ?? '')));
-    patch({ resposta: marcas.every((m) => m === 'V' || m === 'F') ? marcas.join('-') : '' });
+    const resposta = marcas.every((m) => m === 'V' || m === 'F') ? marcas.join('-') : '';
+    setRascunhoVf({ id: questao.id, tipo: questao.tipo, total: marcas.length, resposta, marcas });
+    patch({ resposta });
   };
 
   return (

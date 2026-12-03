@@ -5,6 +5,14 @@ import type { PrioridadeTag } from '../types';
 import { CLASSE_BOTAO, CLASSE_BOTAO_PRIMARIO, CLASSE_INPUT, CLASSE_ROTULO } from '../ui/Editor';
 
 export const Route = createFileRoute('/config')({
+  head: () => ({ meta: [
+    { title: 'Configurações — Triagem Caderno' },
+    { name: 'description', content: 'Configure os dicionários de áreas, assuntos e os parâmetros de extração.' },
+    { property: 'og:title', content: 'Configurações — Triagem Caderno' },
+    { property: 'og:description', content: 'Configure os dicionários de áreas, assuntos e os parâmetros de extração.' },
+    { property: 'og:type', content: 'website' },
+    { name: 'twitter:card', content: 'summary_large_image' },
+  ] }),
   component: PaginaConfig,
 });
 

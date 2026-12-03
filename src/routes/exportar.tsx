@@ -13,6 +13,8 @@ export const Route = createFileRoute("/exportar")({
       { name: "description", content: "Copie ou baixe o JSON padronizado das questões." },
       { property: "og:title", content: "Exportar JSON — Triagem Caderno" },
       { property: "og:description", content: "Copie ou baixe o JSON padronizado das questões." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Exportar,
