@@ -149,11 +149,26 @@ export interface ItemTexto {
   pagina: number;
 }
 
+export type OrientacaoLinha = 'vertical' | 'horizontal';
+
+/** Linha vetorial do PDF, em coordenadas de viewport (origem no topo-esquerdo, como ItemTexto). */
+export interface LinhaGrafica {
+  orientacao: OrientacaoLinha;
+  /** x1 <= x2 e y1 <= y2. Vertical: x1 === x2. Horizontal: y1 === y2. */
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  comprimento: number;
+  pagina: number;
+}
+
 export interface PaginaLida {
   numero: number;
   largura: number;
   altura: number;
   itens: ItemTexto[];
+  linhasGraficas?: LinhaGrafica[];
 }
 
 export type BandaPagina = 'superior' | 'central' | 'inferior';

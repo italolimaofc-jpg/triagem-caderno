@@ -111,6 +111,45 @@ function ehRuidoDePagina(texto: string, y: number, altura: number): boolean {
 
 /* ───────────── Página → linhas ───────────── */
 
+const CALHA_FRACAO_MIN = 0.35; // região central: 35% a 65% da largura
+const CALHA_FRACAO_MAX = 0.65;
+const CALHA_FRACAO_ALTURA_MIN = 0.25; // comprimento significativo
+const CALHA_MIN_ITENS_POR_LADO = 5; // evita falso positivo (borda decorativa em página de 1 coluna)
+const CALHA_TOLERANCIA = 2;
+
+/**
+ * Se houver uma linha vertical física na região central, devolve seu X
+ * como calha exata. Caso contrário devolve null (→ fallback no histograma).
+ */
+export function calhaPorLinhaGrafica(pagina: PaginaLida): number | null {
+  const linhas = pagina.linhasGraficas;
+  if (!linhas || linhas.length === 0) return null;
+
+  const candidatas = linhas
+    .filter(
+      (l) =>
+        l.orientacao === 'vertical' &&
+        l.x1 >= pagina.largura * CALHA_FRACAO_MIN &&
+        l.x1 <= pagina.largura * CALHA_FRACAO_MAX &&
+        l.comprimento >= pagina.altura * CALHA_FRACAO_ALTURA_MIN,
+    )
+    .sort((a, b) => b.comprimento - a.comprimento); // a mais longa primeiro
+
+  for (const c of candidatas) {
+    let esquerda = 0;
+    let direita = 0;
+    for (const it of pagina.itens) {
+      if (it.x + it.w <= c.x1 + CALHA_TOLERANCIA) esquerda++;
+      else if (it.x >= c.x1 - CALHA_TOLERANCIA) direita++;
+    }
+    if (esquerda >= CALHA_MIN_ITENS_POR_LADO && direita >= CALHA_MIN_ITENS_POR_LADO) {
+      return c.x1;
+    }
+  }
+  return null;
+}
+
+
 function linhasDaPagina(pagina: PaginaLida): Linha[] {
   const { largura, altura, numero } = pagina;
   const visuais: LinhaVisual[] = agruparPorY(pagina.itens).map((g) => ({
@@ -131,7 +170,7 @@ function linhasDaPagina(pagina: PaginaLida): Linha[] {
   const primeiroEstreito = idxEstreitos.length ? idxEstreitos[0] : -1;
   const ultimoEstreito = idxEstreitos.length ? idxEstreitos[idxEstreitos.length - 1] : -1;
 
-  const calha = acharCalha(
+  const calha = calhaPorLinhaGrafica(pagina) ?? acharCalha(
     segmentos.filter((s) => !s.larga).flatMap((s) => s.linhas.flatMap((l) => l.itens)),
     largura,
   );
