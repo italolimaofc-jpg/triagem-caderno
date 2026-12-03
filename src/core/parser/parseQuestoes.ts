@@ -1,122 +1,373 @@
-import { MARCA_COMENTARIO, RX } from "../regex";
-import { acharCadeia, candidato, limpaLetra } from "./alternatives";
-import type { Letra, Linha, QuestaoBruta } from "../../types";
+import type { Alternativa, Linha, QuestaoBruta, TipoQuestao } from '../../types';
+import {
+  LETRAS,
+  RE_ALTERNATIVA,
+  RE_CABECALHO_GABARITO,
+  RE_CASO_COMPARTILHADO,
+  RE_EXPLICACAO,
+  RE_GABARITO_INLINE,
+  RE_ITEM_VF,
+  RE_JULGUE,
+  RE_UNIDADE_APOS_NUMERO,
+  criarReCasoGlobal,
+  detectarInicioQuestao,
+  ehLinhaDePares,
+  extrairPares,
+  reflow,
+} from '../regex';
 
-export type Estado =
-  | "AGUARDANDO_QUESTAO" | "EXTRAINDO_TAGS" | "EXTRAINDO_ENUNCIADO"
-  | "EXTRAINDO_ALTERNATIVAS" | "BUSCANDO_GABARITO";
-
-/** Junta textos de linhas tratando hifenização de fim de linha. */
-export function juntar(textos: string[]): string {
-  let out = "";
-  for (const t of textos) {
-    if (!t) continue;
-    if (!out) { out = t; continue; }
-    if (/[a-zà-ú]-$/.test(out) && /^[a-zà-ú]/.test(t)) out = out.slice(0, -1) + t;
-    else out += " " + t;
-  }
-  return out.replace(/\s+/g, " ").trim();
+export interface OpcoesParse {
+  /** Maior salto aceito entre questões consecutivas (padrão 3). */
+  saltoMaximo?: number;
+  /** Força o número da primeira questão (padrão: detectar). */
+  numeroInicial?: number | null;
+  /** Evita que listas numeradas dentro do enunciado virem questões. */
+  protegerListas?: boolean;
 }
 
-/** Índice da primeira linha da seção de gabarito, ou -1. */
-export function acharInicioGabarito(lines: Linha[]): number {
-  let ultimaQ = -1;
-  let nQ = 0;
-  lines.forEach((l, i) => { if (RX.inicioQuestao.test(l.text)) { ultimaQ = i; nQ++; } });
-  const minPares = Math.max(1, Math.min(3, nQ));
-  for (let i = lines.length - 1; i > ultimaQ; i--) {
-    if (RX.headerGab.test(lines[i]!.text)) {
-      const trecho = lines.slice(i).map((l) => l.text).join(" ");
-      if ([...trecho.matchAll(RX.parGab)].length >= minPares) return i;
+export interface CasoCompartilhado {
+  de: number;
+  ate: number;
+  texto: string;
+}
+
+export interface ResultadoParse {
+  questoes: QuestaoBruta[];
+  /** Números ausentes dentro do intervalo detectado. */
+  gaps: number[];
+  casos: CasoCompartilhado[];
+  gabaritoGlobal: Record<number, string>;
+}
+
+interface Bloco {
+  numero: number;
+  linhas: string[];
+  gapAntes: boolean;
+}
+
+interface CasoPendente {
+  de: number;
+  ate: number;
+  linhas: string[];
+}
+
+/* ───────────── Análise do corpo de uma questão ───────────── */
+
+interface ItemVf {
+  marca: string;
+  texto: string;
+}
+
+interface Analise {
+  enunciado: string[];
+  alternativas: Alternativa[];
+  itensVf: ItemVf[];
+  resposta: string;
+  explicacao: string[];
+}
+
+function analisarLinhas(linhas: string[]): Analise {
+  const enunciado: string[] = [];
+  const alternativas: Alternativa[] = [];
+  const itensVf: ItemVf[] = [];
+  const explicacao: string[] = [];
+  let resposta = '';
+  let estado: 'enun' | 'alt' | 'expl' = 'enun';
+  let alvo: 'alt' | 'vf' | null = null;
+
+  for (const texto of linhas) {
+    if (estado === 'expl') {
+      const g = !resposta ? RE_GABARITO_INLINE.exec(texto) : null;
+      if (g) resposta = g[1].trim();
+      else explicacao.push(texto);
+      continue;
+    }
+
+    const g = RE_GABARITO_INLINE.exec(texto);
+    if (g) {
+      resposta = g[1].trim();
+      alvo = null;
+      continue;
+    }
+
+    const e = RE_EXPLICACAO.exec(texto);
+    if (e) {
+      estado = 'expl';
+      if (e[1]) explicacao.push(e[1]);
+      continue;
+    }
+
+    const v = RE_ITEM_VF.exec(texto);
+    if (v && alternativas.length === 0) {
+      itensVf.push({ marca: v[1].toUpperCase(), texto: v[2].trim() });
+      estado = 'alt';
+      alvo = 'vf';
+      continue;
+    }
+
+    const a = RE_ALTERNATIVA.exec(texto);
+    if (a && itensVf.length === 0) {
+      const letra = (a[1] ?? a[2]).toUpperCase();
+      if (letra === LETRAS[alternativas.length]) {
+        alternativas.push({ letra, texto: a[3].trim() });
+        estado = 'alt';
+        alvo = 'alt';
+        continue;
+      }
+    }
+
+    // Continuação da última alternativa / item VF, ou parte do enunciado.
+    if (estado === 'alt' && alvo === 'alt' && alternativas.length > 0) {
+      alternativas[alternativas.length - 1].texto += ' ' + texto;
+    } else if (estado === 'alt' && alvo === 'vf' && itensVf.length > 0) {
+      itensVf[itensVf.length - 1].texto += ' ' + texto;
+    } else {
+      enunciado.push(texto);
     }
   }
-  return -1;
+
+  return { enunciado, alternativas, itensVf, resposta, explicacao };
 }
 
-const ehLinhaDeTag = (l: Linha) =>
-  l.bold && l.text.length <= 60 && !/[.?!:]$/.test(l.text) && l.text !== MARCA_COMENTARIO && !RX.inicioQuestao.test(l.text);
-
-export function parseQuestoes(lines: Linha[]): { questoes: QuestaoBruta[]; gabaritoTexto: string } {
-  let estado: Estado = "AGUARDANDO_QUESTAO";
-  const iGab = acharInicioGabarito(lines);
-  const fim = iGab >= 0 ? iGab : lines.length;
-
-  const blocos: Linha[][] = [];
-  let atual: Linha[] | null = null;
-  for (let i = 0; i < fim; i++) {
-    const l = lines[i]!;
-    if (RX.inicioQuestao.test(l.text)) { atual = [l]; blocos.push(atual); estado = "EXTRAINDO_TAGS"; }
-    else if (atual) atual.push(l);
+function normalizarResposta(bruta: string, tipo: TipoQuestao, itensVf: ItemVf[]): string {
+  const r = bruta.trim();
+  switch (tipo) {
+    case 'fechada': {
+      const m = /(?<![A-Za-zÀ-ÿ])([A-Ea-e])(?![A-Za-zÀ-ÿ])/.exec(r);
+      return m ? m[1].toUpperCase() : '';
+    }
+    case 'certo_errado': {
+      if (/errad/i.test(r)) return 'E';
+      if (/certo/i.test(r)) return 'C';
+      const m = /(?<![A-Za-zÀ-ÿ])([CE])(?![A-Za-zÀ-ÿ])/i.exec(r);
+      return m ? m[1].toUpperCase() : '';
+    }
+    case 'vf': {
+      const marcas: string[] = [];
+      for (const token of r.split(/[^A-Za-zÀ-ÿ]+/).filter(Boolean)) {
+        const t = token.toLowerCase();
+        if (/^[vf]+$/.test(t)) marcas.push(...t.toUpperCase().split(''));
+        else if (t.startsWith('verdadeir')) marcas.push('V');
+        else if (t.startsWith('fals')) marcas.push('F');
+      }
+      if (marcas.length > 0) return marcas.join('-');
+      if (itensVf.length > 0 && itensVf.every((i) => i.marca === 'V' || i.marca === 'F')) {
+        return itensVf.map((i) => i.marca).join('-');
+      }
+      return '';
+    }
+    case 'discursiva':
+      return r;
   }
-
-  const questoes = blocos.map(parseBloco);
-
-  estado = "BUSCANDO_GABARITO";
-  const gabaritoTexto = iGab >= 0 ? lines.slice(iGab).map((l) => l.text).join("\n") : "";
-  void estado;
-  return { questoes, gabaritoTexto };
 }
 
-function parseBloco(bloco: Linha[]): QuestaoBruta {
-  const head = bloco[0]!;
-  const m = head.text.match(RX.inicioQuestao)!;
-  const numero = +(m[1] ?? 0);
+function montarBruta(
+  bloco: Bloco,
+  gabaritoGlobal: Record<number, string>,
+  caso: CasoCompartilhado | undefined,
+): QuestaoBruta {
+  const a = analisarLinhas(bloco.linhas);
+  const enunciadoTexto = reflow(a.enunciado);
+  const respostaBruta = (a.resposta || gabaritoGlobal[bloco.numero] || '').trim();
 
-  let tags = head.segmentosBold
-    .map((s) => s.replace(/^\s*quest[aã]o\s+\d+\b[\s:.\-–]*/i, "").trim())
-    .filter(Boolean);
-  if (!tags.length && m[2]?.trim()) tags = [m[2].trim()];
-  let i = 1;
-  while (i < bloco.length && ehLinhaDeTag(bloco[i]!)) {
-    const b = bloco[i]!;
-    tags.push(...(b.segmentosBold.length ? b.segmentosBold : [b.text]));
-    i++;
+  let tipo: TipoQuestao;
+  if (a.alternativas.length >= 2) tipo = 'fechada';
+  else if (a.itensVf.length >= 2) tipo = 'vf';
+  else if (a.alternativas.length === 1) tipo = 'fechada';
+  else if (RE_JULGUE.test(enunciadoTexto) || /^(?:certo|errado|[CE])\.?$/i.test(respostaBruta)) tipo = 'certo_errado';
+  else if (/^[A-D]\.?$/i.test(respostaBruta)) tipo = 'fechada';
+  else tipo = 'discursiva';
+
+  const alternativas: Alternativa[] =
+    tipo === 'vf'
+      ? a.itensVf.map((it, i) => ({ letra: String.fromCharCode(65 + i), texto: it.texto }))
+      : tipo === 'fechada'
+        ? a.alternativas
+        : [];
+
+  return {
+    numero: bloco.numero,
+    tipo,
+    enunciado: enunciadoTexto,
+    alternativas,
+    resposta: normalizarResposta(respostaBruta, tipo, a.itensVf),
+    explicacao: reflow(a.explicacao),
+    casoCompartilhado: caso ? caso.texto : null,
+    gapAntes: bloco.gapAntes,
+  };
+}
+
+/* ───────────── Auxiliares do laço principal ───────────── */
+
+function temAlternativaAAdiante(linhas: Linha[], i: number): boolean {
+  for (let j = i + 1; j < linhas.length && j <= i + 40; j++) {
+    const m = RE_ALTERNATIVA.exec(linhas[j].texto);
+    if (m && (m[1] ?? m[2]).toUpperCase() === 'A') return true;
   }
-  let rest = bloco.slice(i);
+  return false;
+}
 
-  let codigoId: string | undefined;
-  let temComentarioProf = bloco.some((l) => l.text === MARCA_COMENTARIO);
-  while (rest.length) {
-    const u = rest[rest.length - 1]!;
-    if (u.text === MARCA_COMENTARIO) { temComentarioProf = true; rest.pop(); continue; }
-    const c = u.text.match(RX.codigoId);
-    if (c?.[1]) { codigoId = c[1].replace(/\s/g, ""); rest.pop(); continue; }
-    break;
+/** Questão de múltipla escolha ainda sem alternativas, sem gabarito inline e que não é "julgue". */
+function questaoAindaAberta(bloco: Bloco): boolean {
+  if (bloco.linhas.some((l) => RE_GABARITO_INLINE.test(l))) return false;
+  if (RE_JULGUE.test(bloco.linhas.join(' '))) return false;
+  return analisarLinhas(bloco.linhas).alternativas.length < 2;
+}
+
+const ehParUnico = (t: string): boolean => t.length <= 12 && extrairPares(t).length === 1;
+
+function iniciaGabaritoGlobal(linhas: Linha[], i: number): boolean {
+  const t = linhas[i].texto;
+  if (!RE_CABECALHO_GABARITO.test(t)) return false;
+  const resto = t
+    .replace(RE_CABECALHO_GABARITO, '')
+    .replace(/\b(?:oficial|comentado|preliminar|definitivo)\b/gi, '')
+    .trim()
+    .replace(/^[:\-–—\s]+/, '');
+  if (resto) return ehLinhaDePares(resto) || extrairPares(resto).length >= 3;
+
+  const seguintes = linhas.slice(i + 1, i + 7).map((l) => l.texto);
+  if (seguintes.some((s) => ehLinhaDePares(s))) return true;
+  return seguintes.length >= 2 && ehParUnico(seguintes[0]) && ehParUnico(seguintes[1]);
+}
+
+function coletarGabarito(texto: string, destino: Record<number, string>): void {
+  for (const [n, letra] of extrairPares(texto)) if (!(n in destino)) destino[n] = letra;
+}
+
+/* ───────────── Parser sequencial monotônico ───────────── */
+
+export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): ResultadoParse {
+  const saltoMax = Math.max(1, opcoes.saltoMaximo ?? 3);
+  const proteger = opcoes.protegerListas ?? true;
+
+  const blocos: Bloco[] = [];
+  const gabaritoGlobal: Record<number, string> = {};
+  const casos: CasoCompartilhado[] = [];
+  let atual: Bloco | null = null;
+  let ultimo = 0;
+  let casoPendente: CasoPendente | null = null;
+  let emGabarito = false;
+  let fechadasComAlternativas = 0;
+  let primeiroRejeitado: number | null = null;
+
+  const fecharAtual = () => {
+    if (atual && analisarLinhas(atual.linhas).alternativas.length >= 2) fechadasComAlternativas += 1;
+  };
+
+  for (let i = 0; i < linhas.length; i++) {
+    const linha = linhas[i];
+    const texto = linha.texto.trim();
+    if (!texto) continue;
+
+    // 1) Seção de gabarito no fim do documento.
+    if (emGabarito) {
+      coletarGabarito(texto, gabaritoGlobal);
+      continue;
+    }
+    if (ultimo > 0 && iniciaGabaritoGlobal(linhas, i)) {
+      emGabarito = true;
+      coletarGabarito(texto, gabaritoGlobal);
+      continue;
+    }
+    // Gabarito em largura total na banda inferior da página.
+    if (linha.banda === 'inferior' && ehLinhaDePares(texto)) {
+      coletarGabarito(texto, gabaritoGlobal);
+      continue;
+    }
+
+    // 2) Vinheta / caso clínico compartilhado: "Para responder às questões X a Y".
+    const caso = RE_CASO_COMPARTILHADO.exec(texto);
+    if (caso) {
+      const de = parseInt(caso[1], 10);
+      const ate = parseInt(caso[2], 10);
+      if (de > ultimo && ate >= de && ate - de <= 15) {
+        fecharAtual();
+        atual = null;
+        const resto = texto
+          .replace(criarReCasoGlobal(), '')
+          .replace(/^[\s,.:;–—-]+/, '')
+          .replace(/^(?:considere|leia|use|utilize)\s+o\s+(?:caso|texto)(?:\s+cl[ií]nico)?(?:\s+(?:a\s+seguir|abaixo))?\s*[:,.]?\s*/i, '')
+          .trim();
+        casoPendente = { de, ate, linhas: resto ? [resto] : [] };
+        continue;
+      }
+    }
+
+    // 3) Início de questão — só aceito se respeitar a sequência.
+    const c = detectarInicioQuestao(texto);
+    if (c) {
+      const n = c.numero;
+      let aceitar = false;
+
+      if (casoPendente) {
+        aceitar = n === casoPendente.de;
+      } else if (ultimo === 0) {
+        aceitar = opcoes.numeroInicial != null ? n === opcoes.numeroInicial : n === 1;
+        if (!aceitar && primeiroRejeitado === null) primeiroRejeitado = n;
+      } else {
+        const delta = n - ultimo;
+        if (delta === 1) aceitar = true;
+        else if (delta >= 2 && delta <= saltoMax) aceitar = c.forte || temAlternativaAAdiante(linhas, i);
+      }
+
+      // Falsos inícios: "1 mg", "2 dias" etc. e listas numeradas dentro do enunciado.
+      if (aceitar && !c.forte) {
+        if (RE_UNIDADE_APOS_NUMERO.test(c.resto)) aceitar = false;
+        else if (
+          proteger &&
+          !casoPendente &&
+          atual &&
+          fechadasComAlternativas >= 2 &&
+          questaoAindaAberta(atual)
+        ) {
+          aceitar = false;
+        }
+      }
+
+      if (aceitar) {
+        const gapAntes = ultimo > 0 && n > ultimo + 1;
+        fecharAtual();
+        if (casoPendente) {
+          casos.push({ de: casoPendente.de, ate: casoPendente.ate, texto: reflow(casoPendente.linhas) });
+          casoPendente = null;
+        }
+        atual = { numero: n, linhas: c.resto ? [c.resto] : [], gapAntes };
+        blocos.push(atual);
+        ultimo = n;
+        continue;
+      }
+    }
+
+    // 4) Texto comum: pertence ao caso pendente ou à questão aberta.
+    if (casoPendente) {
+      casoPendente.linhas.push(texto);
+      if (casoPendente.linhas.length > 60) casoPendente = null; // descartado: o caso nunca terminou
+    } else if (atual) {
+      atual.linhas.push(texto);
+    }
   }
-  rest = rest.filter((l) => l.text !== MARCA_COMENTARIO && !RX.codigoId.test(l.text));
 
-  let respostaLocal: Letra | undefined;
-  rest = rest.filter((l) => {
-    const g = l.text.match(RX.gabLocal);
-    if (g?.[1]) { respostaLocal = g[1].toUpperCase() as Letra; return false; }
-    return true;
-  });
-
-  const cadeia = acharCadeia(rest);
-  let enunciado: string;
-  const alternativas: string[] = [];
-  if (!cadeia) {
-    // sem cadeia A→B: uma alternativa "A" isolada ainda é separada do enunciado
-    const soA = rest.map((l, k) => candidato(l, k)).find((c) => c?.letra === "A" && c.tipo !== "espaco");
-    if (soA) {
-      enunciado = juntar(rest.slice(0, soA.idx).map((l) => l.text));
-      const textos = rest.slice(soA.idx).map((l) => l.text);
-      textos[0] = soA.tipo === "solta" ? "" : limpaLetra(textos[0] ?? "");
-      const alt = juntar(textos);
-      if (alt) alternativas.push(alt);
-    } else enunciado = juntar(rest.map((l) => l.text));
-  } else {
-    enunciado = juntar(rest.slice(0, cadeia[0]!.idx).map((l) => l.text));
-    cadeia.forEach((c, k) => {
-      const ate = k + 1 < cadeia.length ? cadeia[k + 1]!.idx : rest.length;
-      const textos = rest.slice(c.idx, ate).map((l) => l.text);
-      textos[0] = c.tipo === "solta" ? "" : limpaLetra(textos[0] ?? "");
-      alternativas.push(juntar(textos));
-    });
+  // Documento que não começa em 1 (ex.: recorte da questão 21 em diante).
+  if (blocos.length <= 2 && primeiroRejeitado !== null && opcoes.numeroInicial == null) {
+    return parseQuestoes(linhas, { ...opcoes, numeroInicial: primeiroRejeitado });
   }
 
-  const q: QuestaoBruta = { numero, tags, enunciado, alternativas, temComentarioProf, paginaIni: head.page };
-  if (codigoId) q.codigoId = codigoId;
-  if (respostaLocal) q.respostaLocal = respostaLocal;
-  return q;
+  const questoes = blocos.map((b) =>
+    montarBruta(
+      b,
+      gabaritoGlobal,
+      casos.find((k) => b.numero >= k.de && b.numero <= k.ate),
+    ),
+  );
+
+  const gaps: number[] = [];
+  const numeros = new Set(blocos.map((b) => b.numero));
+  if (blocos.length > 0) {
+    const min = blocos[0].numero;
+    const max = blocos[blocos.length - 1].numero;
+    for (let n = min; n <= max; n++) if (!numeros.has(n)) gaps.push(n);
+  }
+
+  return { questoes, gaps, casos, gabaritoGlobal };
 }

@@ -1,127 +1,117 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { FileText } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { BtnPrimary, Card, ChipActive, ChipOutline, Hero, LinkSub, useSeletorArquivos } from "@/ui/base";
-import { useStore } from "@/store/useStore";
-import { ehDescartada } from "@/core/status";
-import { paraExport, validarExport } from "@/core/exportar";
-import { baixarJson, copiarTexto } from "@/lib/arquivo";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useRef, useState, type DragEvent } from 'react';
+import { useStore } from '../store/useStore';
+import { CLASSE_BOTAO } from '../ui/Editor';
+import { PainelAuditoria } from '../ui/PainelAuditoria';
 
-export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "Enviar arquivos — Triagem Caderno" },
-      { name: "description", content: "Envie PDF ou Markdown de questões e receba o JSON padronizado para o Caderno." },
-      { property: "og:title", content: "Triagem Caderno" },
-      { property: "og:description", content: "Envie PDF ou Markdown de questões e receba o JSON padronizado." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Enviar,
+export const Route = createFileRoute('/')({
+  component: PaginaInicial,
 });
 
-function Enviar() {
-  const { abrir, input } = useSeletorArquivos();
-  const { questoes, arquivos, processando, erro, adicionarArquivos, limparTudo } = useStore();
+function PaginaInicial() {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [arrastando, setArrastando] = useState(false);
-  const [confirmar, setConfirmar] = useState(false);
 
-  const descartadas = questoes.filter(ehDescartada).length;
-  const avisos = questoes.filter((q) => !ehDescartada(q) && q.status.length).length;
-  const exportado = useMemo(() => paraExport(questoes), [questoes]);
-  const valido = exportado.length > 0 && validarExport(exportado).length === 0;
-  const json = () => JSON.stringify(exportado, null, 2);
-  const pct = processando?.p && processando.total ? (processando.p / processando.total) * 100 : processando ? 15 : 0;
+  const questoes = useStore((s) => s.questoes);
+  const arquivoAtual = useStore((s) => s.arquivoAtual);
+  const paginasSemTexto = useStore((s) => s.paginasSemTexto);
+  const processando = useStore((s) => s.processando);
+  const erro = useStore((s) => s.erro);
+  const erroEscaneado = useStore((s) => s.erroEscaneado);
+  const importar = useStore((s) => s.importar);
+  const limparTudo = useStore((s) => s.limparTudo);
+
+  const enviar = (arquivos: FileList | null) => {
+    const arquivo = arquivos?.[0];
+    if (arquivo) void importar(arquivo, true);
+  };
+
+  const aoSoltar = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setArrastando(false);
+    enviar(e.dataTransfer.files);
+  };
 
   return (
-    <div className="space-y-6">
-      <Hero />
-      <Card
-        className={cn("space-y-5 transition-colors", arrastando && "border-brand bg-brand-soft")}
-        onDragOver={(e) => { e.preventDefault(); setArrastando(true); }}
-        onDragLeave={() => setArrastando(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setArrastando(false);
-          const files = Array.from(e.dataTransfer.files);
-          if (files.length) void adicionarArquivos(files);
-        }}
-      >
-        <BtnPrimary onClick={abrir} disabled={!!processando}>Enviar PDF ou Markdown</BtnPrimary>
-        {input}
-        <div className="flex gap-2">
-          <ChipActive tabIndex={-1} className="pointer-events-none">PDF</ChipActive>
-          <ChipOutline tabIndex={-1} className="pointer-events-none">Markdown</ChipOutline>
-        </div>
-        <p className="text-xs text-muted">Ou arraste os arquivos para este quadro. Nada sai do seu navegador.</p>
-
-        {processando && (
-          <div className="space-y-2" role="status">
-            <div className="h-1 w-full overflow-hidden rounded-full bg-line">
-              <div className="h-full bg-brand transition-all" style={{ width: `${pct}%` }} />
-            </div>
-            <p className="text-sm text-ink">
-              {processando.etapa}
-              {processando.p !== undefined && processando.total !== undefined && ` ${processando.p}/${processando.total}`}
-            </p>
-          </div>
-        )}
-
-        <p className="text-sm text-muted" data-testid="contadores">
-          {questoes.length} questões · {avisos} avisos · {descartadas} descartadas
+    <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 text-zinc-100">
+      <header>
+        <h1 className="font-serif text-4xl">
+          Triagem <em className="text-red-500">Caderno</em>
+        </h1>
+        <p className="mt-1 text-sm text-zinc-400">
+          Extraia questões de PDF ou Markdown para o JSON do CadernoMQ — tudo no seu navegador, sem IA.
         </p>
+      </header>
 
-        <div className="flex flex-col items-start">
-          <LinkSub disabled={!valido} onClick={() => void copiarTexto(json())}>Copiar JSON</LinkSub>
-          <LinkSub disabled={!valido} onClick={() => baixarJson(json())}>Baixar .json</LinkSub>
-          <LinkSub disabled={!questoes.length} onClick={() => setConfirmar(true)}>Limpar tudo</LinkSub>
-        </div>
-      </Card>
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setArrastando(true);
+        }}
+        onDragLeave={() => setArrastando(false)}
+        onDrop={aoSoltar}
+        className={
+          'flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-10 text-center transition ' +
+          (arrastando ? 'border-red-500 bg-red-500/10' : 'border-zinc-700 bg-zinc-900/40')
+        }
+      >
+        <p className="text-lg">{processando ? 'Processando arquivo…' : 'Arraste um arquivo PDF, MD ou TXT aqui'}</p>
+        <button
+          type="button"
+          disabled={processando}
+          onClick={() => inputRef.current?.click()}
+          className="rounded-md bg-red-600 px-5 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
+        >
+          Escolher arquivo
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".pdf,.md,.markdown,.txt"
+          className="hidden"
+          onChange={(e) => {
+            enviar(e.target.files);
+            e.target.value = '';
+          }}
+        />
+      </div>
 
       {erro && (
-        <Card className="border-brand" role="alert">
-          <p className="text-sm text-ink">{erro}</p>
-        </Card>
-      )}
-
-      {arquivos.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="font-serif text-xl">Arquivos processados</h2>
-          {arquivos.map((a) => (
-            <Card key={a.nome} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 p-4">
-              <FileText className="size-5 shrink-0 text-muted" aria-hidden />
-              <div className="min-w-0">
-                <p className="truncate text-sm text-ink">{a.nome}</p>
-                <p className="text-xs text-muted">
-                  {a.total} questões ·{" "}
-                  <span className={a.temGabarito ? "text-ok" : "text-warn"}>
-                    {a.temGabarito ? "Gabarito identificado" : "Sem gabarito"}
-                  </span>
-                </p>
-              </div>
-            </Card>
-          ))}
+        <div role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-4">
+          <p className="font-semibold text-red-300">
+            {erroEscaneado ? 'PDF escaneado detectado' : 'Não foi possível processar o arquivo'}
+          </p>
+          <p className="mt-1 text-sm text-zinc-200">{erro}</p>
+          {erroEscaneado && (
+            <p className="mt-2 text-sm text-zinc-400">
+              Dica: converta o PDF com OCR (ou exporte-o como texto/Markdown) e envie novamente.
+            </p>
+          )}
         </div>
       )}
 
-      <AlertDialog open={confirmar} onOpenChange={setConfirmar}>
-        <AlertDialogContent className="border-line bg-card">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Limpar tudo?</AlertDialogTitle>
-            <AlertDialogDescription>Todas as questões e arquivos processados serão apagados. As configurações são mantidas.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction className="bg-brand text-white hover:bg-brand-hover" onClick={limparTudo}>Limpar</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+      {questoes.length > 0 && (
+        <>
+          <PainelAuditoria questoes={questoes} paginasSemTexto={paginasSemTexto} arquivo={arquivoAtual} />
+          <div className="flex flex-wrap gap-2">
+            <Link to="/exportar" className={CLASSE_BOTAO}>
+              Exportar JSON
+            </Link>
+            <Link to="/config" className={CLASSE_BOTAO}>
+              Configurações
+            </Link>
+            <button
+              type="button"
+              className={CLASSE_BOTAO}
+              onClick={() => {
+                if (window.confirm('Apagar todas as questões carregadas?')) limparTudo();
+              }}
+            >
+              Limpar tudo
+            </button>
+          </div>
+        </>
+      )}
+    </main>
   );
 }

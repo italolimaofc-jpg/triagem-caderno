@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- tsconfig: noUncheckedIndexedAccess and exactOptionalPropertyTypes are off — the externally generated core (parser/pdf) was written without them.

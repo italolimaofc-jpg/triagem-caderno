@@ -1,104 +1,298 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
-import { BtnPrimary, Card, Chip, ChipOutline } from "@/ui/base";
-import { AREAS } from "@/ui/areas";
-import { useStore } from "@/store/useStore";
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useState, type ReactNode } from 'react';
+import { useStore } from '../store/useStore';
+import type { PrioridadeTag } from '../types';
+import { CLASSE_BOTAO, CLASSE_BOTAO_PRIMARIO, CLASSE_INPUT, CLASSE_ROTULO } from '../ui/Editor';
 
-export const Route = createFileRoute("/config")({
-  head: () => ({
-    meta: [
-      { title: "Configurações — Triagem Caderno" },
-      { name: "description", content: "Área, dificuldade, instituição, ano e dicionário de tags." },
-      { property: "og:title", content: "Configurações — Triagem Caderno" },
-      { property: "og:description", content: "Área, dificuldade, instituição, ano e dicionário de tags." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: ConfigPage,
+export const Route = createFileRoute('/config')({
+  component: PaginaConfig,
 });
 
-const campo = "h-12 w-full rounded-btn border border-line bg-bg px-3 text-ink placeholder:text-muted";
+const ROTULO_PRIORIDADE: Record<PrioridadeTag, string> = {
+  especifica: 'Específica (sobrepõe)',
+  normal: 'Normal',
+};
 
-function ConfigPage() {
+function Secao({ titulo, descricao, children }: { titulo: string; descricao?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+      <div>
+        <h2 className="font-serif text-xl italic">{titulo}</h2>
+        {descricao && <p className="text-sm text-zinc-400">{descricao}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function PaginaConfig() {
   const config = useStore((s) => s.config);
   const setConfig = useStore((s) => s.setConfig);
-  const reaplicar = useStore((s) => s.reaplicarConfig);
-  const [pares, setPares] = useState<{ tag: string; area: string }[]>(() =>
-    Object.entries(config.dicionarioArea).map(([tag, area]) => ({ tag, area })),
-  );
-  const [chaveDic, setChaveDic] = useState(config.dicionarioArea);
-  if (chaveDic !== config.dicionarioArea) {
-    // config reidratada do armazenamento depois da primeira renderização
-    setChaveDic(config.dicionarioArea);
-    setPares(Object.entries(config.dicionarioArea).map(([tag, area]) => ({ tag, area })));
-  }
+  const restaurar = useStore((s) => s.restaurarConfigPadrao);
+  const adicionarArea = useStore((s) => s.adicionarMapeamentoArea);
+  const atualizarArea = useStore((s) => s.atualizarMapeamentoArea);
+  const removerArea = useStore((s) => s.removerMapeamentoArea);
+  const adicionarAssunto = useStore((s) => s.adicionarMapeamentoAssunto);
+  const atualizarAssunto = useStore((s) => s.atualizarMapeamentoAssunto);
+  const removerAssunto = useStore((s) => s.removerMapeamentoAssunto);
+  const reaplicarAreas = useStore((s) => s.reaplicarDicionarioArea);
+  const aplicarAssuntoPadrao = useStore((s) => s.aplicarAssuntoPadrao);
+  const totalQuestoes = useStore((s) => s.questoes.length);
 
-  const salvarDic = () => {
-    const d: Record<string, string> = {};
-    for (const p of pares) if (p.tag.trim() && p.area.trim()) d[p.tag.trim().toLowerCase()] = p.area.trim();
-    setConfig({ dicionarioArea: d });
-    toast("Dicionário salvo");
+  const [novaTag, setNovaTag] = useState('');
+  const [novaArea, setNovaArea] = useState('');
+  const [novaPrioridade, setNovaPrioridade] = useState<PrioridadeTag>('normal');
+  const [novaTagAssunto, setNovaTagAssunto] = useState('');
+  const [novoAssunto, setNovoAssunto] = useState('');
+  const [catalogoTexto, setCatalogoTexto] = useState(config.catalogoAssuntos.join('\n'));
+
+  const adicionarMapeamentoArea = () => {
+    if (!novaTag.trim() || !novaArea.trim()) return;
+    adicionarArea({ tag: novaTag.trim(), area: novaArea.trim(), prioridade: novaPrioridade });
+    setNovaTag('');
+    setNovaArea('');
+  };
+
+  const adicionarMapeamentoAssunto = () => {
+    if (!novaTagAssunto.trim() || !novoAssunto.trim()) return;
+    adicionarAssunto({ tag: novaTagAssunto.trim(), assunto: novoAssunto.trim() });
+    setNovaTagAssunto('');
+    setNovoAssunto('');
   };
 
   return (
-    <div className="space-y-4">
-      <h1 className="font-serif text-4xl">Config</h1>
-      <Card className="space-y-5">
-        <label className="block space-y-1.5">
-          <span className="text-sm text-muted">Área padrão</span>
-          <input className={campo} list="areas" value={config.areaPadrao} onChange={(e) => setConfig({ areaPadrao: e.target.value })} />
-          <datalist id="areas">{AREAS.map((a) => <option key={a} value={a} />)}</datalist>
-        </label>
+    <main className="mx-auto max-w-4xl space-y-5 px-4 py-8 text-zinc-100">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-serif text-3xl italic">Configurações</h1>
+        <Link to="/" className={CLASSE_BOTAO}>
+          ← Início
+        </Link>
+      </header>
+
+      <Secao titulo="Valores padrão" descricao="Usados quando nenhuma tag do dicionário for encontrada.">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className={CLASSE_ROTULO}>Área padrão</label>
+            <input
+              className={CLASSE_INPUT}
+              value={config.areaPadrao}
+              onChange={(e) => setConfig({ areaPadrao: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className={CLASSE_ROTULO}>Assunto padrão</label>
+            <input
+              className={CLASSE_INPUT}
+              value={config.assuntoPadrao}
+              onChange={(e) => setConfig({ assuntoPadrao: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className={CLASSE_ROTULO}>Instituição padrão</label>
+            <input
+              className={CLASSE_INPUT}
+              value={config.instituicaoPadrao}
+              onChange={(e) => setConfig({ instituicaoPadrao: e.target.value })}
+            />
+          </div>
+        </div>
+        <button
+          type="button"
+          className={CLASSE_BOTAO}
+          disabled={totalQuestoes === 0}
+          onClick={() => aplicarAssuntoPadrao(undefined, false)}
+        >
+          Aplicar assunto padrão às questões sem assunto
+        </button>
+      </Secao>
+
+      <Secao
+        titulo="Leitura da numeração"
+        descricao="Controla o parser sequencial: cada questão deve ser a seguinte da anterior (ou saltar até o limite, com aviso de lacuna)."
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={CLASSE_ROTULO}>Salto máximo entre questões</label>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              className={CLASSE_INPUT}
+              value={config.saltoMaximo}
+              onChange={(e) => setConfig({ saltoMaximo: Math.min(10, Math.max(1, parseInt(e.target.value, 10) || 3)) })}
+            />
+          </div>
+          <div>
+            <label className={CLASSE_ROTULO}>Número da primeira questão (vazio = detectar)</label>
+            <input
+              type="number"
+              min={1}
+              className={CLASSE_INPUT}
+              value={config.numeroInicial ?? ''}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10);
+                setConfig({ numeroInicial: Number.isFinite(n) && n >= 1 ? n : null });
+              }}
+            />
+          </div>
+        </div>
+      </Secao>
+
+      <Secao
+        titulo="Dicionário de áreas"
+        descricao='Tag → área. Tags "específicas" sobrepõem as "normais". Se tags de áreas diferentes empatarem na mesma prioridade, a primeira da lista é aplicada e a questão recebe o aviso "Conflito de área". Use "tag*" para casar por prefixo; acentos e maiúsculas são ignorados.'
+      >
         <div className="space-y-2">
-          <span className="text-sm text-muted">Dificuldade padrão</span>
-          <div className="flex gap-2">
-            {(["Fácil", "Média", "Difícil"] as const).map((d) => (
-              <Chip key={d} ativo={config.dificuldadePadrao === d} onClick={() => setConfig({ dificuldadePadrao: d })}>{d}</Chip>
-            ))}
-          </div>
+          {config.dicionarioArea.map((m, i) => (
+            <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_12rem_auto]">
+              <input
+                aria-label="Tag"
+                className={CLASSE_INPUT}
+                value={m.tag}
+                onChange={(e) => atualizarArea(i, { tag: e.target.value })}
+              />
+              <input
+                aria-label="Área"
+                className={CLASSE_INPUT}
+                value={m.area}
+                onChange={(e) => atualizarArea(i, { area: e.target.value })}
+              />
+              <select
+                aria-label="Prioridade"
+                className={CLASSE_INPUT}
+                value={m.prioridade}
+                onChange={(e) => atualizarArea(i, { prioridade: e.target.value as PrioridadeTag })}
+              >
+                {(Object.keys(ROTULO_PRIORIDADE) as PrioridadeTag[]).map((p) => (
+                  <option key={p} value={p}>
+                    {ROTULO_PRIORIDADE[p]}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className={CLASSE_BOTAO} onClick={() => removerArea(i)}>
+                Remover
+              </button>
+            </div>
+          ))}
         </div>
-        <label className="block space-y-1.5">
-          <span className="text-sm text-muted">Instituição (opcional)</span>
-          <input className={campo} value={config.instituicaoPadrao ?? ""} onChange={(e) => setConfig({ instituicaoPadrao: e.target.value.trim() ? e.target.value : null })} />
-        </label>
-        <label className="block space-y-1.5">
-          <span className="text-sm text-muted">Ano (opcional)</span>
+
+        <div className="grid gap-2 border-t border-zinc-800 pt-3 sm:grid-cols-[1fr_1fr_12rem_auto]">
           <input
-            className={campo}
-            inputMode="numeric"
-            value={config.anoPadrao ?? ""}
-            onChange={(e) => {
-              const n = parseInt(e.target.value.replace(/\D/g, ""), 10);
-              setConfig({ anoPadrao: Number.isFinite(n) ? n : null });
-            }}
+            aria-label="Nova tag"
+            placeholder="Nova tag (ex.: apendicite)"
+            className={CLASSE_INPUT}
+            value={novaTag}
+            onChange={(e) => setNovaTag(e.target.value)}
           />
-        </label>
-      </Card>
-
-      <Card className="space-y-4">
-        <div>
-          <h2 className="font-serif text-2xl">Dicionário tag → área</h2>
-          <p className="text-sm text-muted">Se uma tag da questão estiver aqui, a área é preenchida automaticamente.</p>
+          <input
+            aria-label="Nova área"
+            placeholder="Área (ex.: Cirurgia Geral)"
+            className={CLASSE_INPUT}
+            value={novaArea}
+            onChange={(e) => setNovaArea(e.target.value)}
+          />
+          <select
+            aria-label="Prioridade da nova tag"
+            className={CLASSE_INPUT}
+            value={novaPrioridade}
+            onChange={(e) => setNovaPrioridade(e.target.value as PrioridadeTag)}
+          >
+            {(Object.keys(ROTULO_PRIORIDADE) as PrioridadeTag[]).map((p) => (
+              <option key={p} value={p}>
+                {ROTULO_PRIORIDADE[p]}
+              </option>
+            ))}
+          </select>
+          <button type="button" className={CLASSE_BOTAO_PRIMARIO} onClick={adicionarMapeamentoArea}>
+            Adicionar
+          </button>
         </div>
-        {pares.map((p, i) => (
-          <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-            <input aria-label="Tag" placeholder="Tag" className={campo} value={p.tag} onChange={(e) => setPares((ps) => ps.map((x, k) => (k === i ? { ...x, tag: e.target.value } : x)))} />
-            <input aria-label="Área" placeholder="Área" list="areas" className={campo} value={p.area} onChange={(e) => setPares((ps) => ps.map((x, k) => (k === i ? { ...x, area: e.target.value } : x)))} />
-            <button aria-label="Remover par" onClick={() => setPares((ps) => ps.filter((_, k) => k !== i))} className="grid size-12 place-items-center text-muted hover:text-brand"><Trash2 className="size-4" /></button>
-          </div>
-        ))}
-        <div className="flex flex-wrap gap-2">
-          <ChipOutline onClick={() => setPares((ps) => [...ps, { tag: "", area: "" }])} className="inline-flex items-center gap-1"><Plus className="size-4" /> Adicionar par</ChipOutline>
-          <ChipOutline onClick={salvarDic}>Salvar dicionário</ChipOutline>
-        </div>
-      </Card>
 
-      <BtnPrimary onClick={() => { reaplicar(); toast("Configurações reaplicadas às questões não editadas"); }}>
-        Reaplicar às questões existentes
-      </BtnPrimary>
-    </div>
+        <button
+          type="button"
+          className={CLASSE_BOTAO}
+          disabled={totalQuestoes === 0}
+          onClick={() => {
+            if (window.confirm('Reaplicar o dicionário a todas as questões? Áreas editadas manualmente serão recalculadas.')) {
+              reaplicarAreas();
+            }
+          }}
+        >
+          Reaplicar dicionário às {totalQuestoes} questões carregadas
+        </button>
+      </Secao>
+
+      <Secao titulo="Dicionário de assuntos" descricao="Tag → assunto. A primeira tag encontrada define o assunto.">
+        <div className="space-y-2">
+          {config.dicionarioAssunto.map((m, i) => (
+            <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <input
+                aria-label="Tag do assunto"
+                className={CLASSE_INPUT}
+                value={m.tag}
+                onChange={(e) => atualizarAssunto(i, { tag: e.target.value })}
+              />
+              <input
+                aria-label="Assunto"
+                className={CLASSE_INPUT}
+                value={m.assunto}
+                onChange={(e) => atualizarAssunto(i, { assunto: e.target.value })}
+              />
+              <button type="button" className={CLASSE_BOTAO} onClick={() => removerAssunto(i)}>
+                Remover
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-2 border-t border-zinc-800 pt-3 sm:grid-cols-[1fr_1fr_auto]">
+          <input
+            aria-label="Nova tag de assunto"
+            placeholder="Nova tag"
+            className={CLASSE_INPUT}
+            value={novaTagAssunto}
+            onChange={(e) => setNovaTagAssunto(e.target.value)}
+          />
+          <input
+            aria-label="Novo assunto"
+            placeholder="Assunto"
+            className={CLASSE_INPUT}
+            value={novoAssunto}
+            onChange={(e) => setNovoAssunto(e.target.value)}
+          />
+          <button type="button" className={CLASSE_BOTAO_PRIMARIO} onClick={adicionarMapeamentoAssunto}>
+            Adicionar
+          </button>
+        </div>
+      </Secao>
+
+      <Secao titulo="Catálogo de assuntos" descricao="Um assunto por linha. Alimenta o autocomplete do editor.">
+        <textarea
+          className={CLASSE_INPUT}
+          rows={6}
+          value={catalogoTexto}
+          onChange={(e) => setCatalogoTexto(e.target.value)}
+          onBlur={() =>
+            setConfig({
+              catalogoAssuntos: [...new Set(catalogoTexto.split('\n').map((l) => l.trim()).filter(Boolean))],
+            })
+          }
+        />
+      </Secao>
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          className={CLASSE_BOTAO}
+          onClick={() => {
+            if (window.confirm('Restaurar todas as configurações para o padrão?')) {
+              restaurar();
+              setCatalogoTexto('');
+            }
+          }}
+        >
+          Restaurar padrões
+        </button>
+      </div>
+    </main>
   );
 }

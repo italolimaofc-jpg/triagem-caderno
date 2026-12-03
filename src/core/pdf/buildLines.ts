@@ -1,98 +1,189 @@
-import type { Item, Linha } from "../../types";
+import type { BandaPagina, ItemTexto, Linha, PaginaLida } from '../../types';
+import { limparLinhaMarkdown } from '../regex';
 
-const median = (a: number[]) => {
-  if (!a.length) return 0;
-  const s = [...a].sort((x, y) => x - y);
-  return s[Math.floor(s.length / 2)] ?? 0;
-};
+/** Itens/linhas com largura acima disso (da página) são tratados como bloco único. */
+const LIMITE_LARGURA = 0.65;
+/** Vão máximo entre itens para uma linha ainda ser considerada contínua. */
+const VAO_CONTINUO = 0.04;
+const BINS = 100;
 
-/** Detecta duas colunas por página; a coluna direita é deslocada para baixo (y) para ser lida depois da esquerda. */
-export function splitColumns(items: Item[]): Item[] {
-  const byPage = new Map<number, Item[]>();
-  for (const it of items) {
-    const arr = byPage.get(it.page) ?? [];
-    arr.push(it);
-    byPage.set(it.page, arr);
-  }
-  const out: Item[] = [];
-  for (const [, arr] of [...byPage.entries()].sort((a, b) => a[0] - b[0])) {
-    const minX = Math.min(...arr.map((i) => i.x));
-    const maxX = Math.max(...arr.map((i) => i.x + i.w));
-    const W = maxX - minX;
-    if (W <= 0 || arr.length < 20) { out.push(...arr); continue; }
-    const BINS = 40;
-    const hist = new Array<number>(BINS).fill(0);
-    // ocupação horizontal: cada item cobre os bins do seu x até x+w
-    for (const it of arr) {
-      const a = Math.floor(((it.x - minX) / W) * BINS);
-      const b = Math.min(BINS - 1, Math.floor(((it.x + it.w - minX) / W) * BINS));
-      for (let k = Math.max(0, a); k <= b; k++) hist[k] = (hist[k] ?? 0) + 1;
-    }
-    const lo = Math.floor(0.35 * BINS), hi = Math.ceil(0.65 * BINS);
-    let vale = -1, valeMin = Infinity;
-    for (let k = lo; k <= hi; k++) { const v = hist[k] ?? 0; if (v < valeMin) { valeMin = v; vale = k; } }
-    const pico = Math.max(...hist);
-    const corte = minX + ((vale + 0.5) / BINS) * W;
-    const esq = arr.filter((i) => i.x < corte);
-    const dir = arr.filter((i) => i.x >= corte);
-    const claro = valeMin <= pico * 0.05;
-    if (vale < 0 || !claro || esq.length < 0.25 * arr.length || dir.length < 0.25 * arr.length) {
-      out.push(...arr);
-      continue;
-    }
-    const minY = Math.min(...arr.map((i) => i.y));
-    const maxY = Math.max(...arr.map((i) => i.y));
-    const desloc = maxY - minY + 1000;
-    out.push(...esq, ...dir.map((i) => ({ ...i, y: i.y - desloc })));
-  }
-  return out;
+interface LinhaVisual {
+  itens: ItemTexto[];
+  larga: boolean;
 }
 
-export function buildLines(items: Item[]): Linha[] {
-  const byPage = new Map<number, Item[]>();
-  for (const it of items) {
-    const arr = byPage.get(it.page) ?? [];
-    arr.push(it);
-    byPage.set(it.page, arr);
-  }
-  const out: Linha[] = [];
+interface Segmento {
+  larga: boolean;
+  linhas: LinhaVisual[];
+}
 
-  for (const [page, arr] of [...byPage.entries()].sort((a, b) => a[0] - b[0])) {
-    const H = median(arr.map((i) => i.h).filter((h) => h > 0)) || 10;
-    const sorted = [...arr].sort((a, b) => b.y - a.y || a.x - b.x);
+/* ───────────── Agrupamento por posição vertical ───────────── */
 
-    const rows: Item[][] = [];
-    for (const it of sorted) {
-      const last = rows[rows.length - 1];
-      if (last && last[0] && Math.abs(last[0].y - it.y) <= 0.45 * H) last.push(it);
-      else rows.push([it]);
-    }
-
-    for (const row of rows) {
-      row.sort((a, b) => a.x - b.x);
-      const segs: { text: string; bold: boolean }[] = [];
-      let cur: { text: string; bold: boolean } | null = null;
-      let prev: Item | null = null;
-      for (const it of row) {
-        const gap = prev ? it.x - (prev.x + prev.w) : 0;
-        if (!cur || gap >= 0.6 * H) {
-          cur = { text: it.str, bold: it.bold };
-          segs.push(cur);
-        } else {
-          cur.text += (gap < 0.12 * H ? "" : " ") + it.str;
-          cur.bold = cur.bold && it.bold;
-        }
-        prev = it;
+function agruparPorY(itens: ItemTexto[]): ItemTexto[][] {
+  const ordenados = [...itens].sort((a, b) => a.y - b.y || a.x - b.x);
+  const grupos: ItemTexto[][] = [];
+  for (const it of ordenados) {
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo) {
+      const tolerancia = Math.max(2, Math.min(it.h, ultimo[0].h) * 0.5);
+      if (Math.abs(it.y - ultimo[0].y) <= tolerancia) {
+        ultimo.push(it);
+        continue;
       }
-      const first = row[0]!;
-      out.push({
-        text: segs.map((s) => s.text).join(" "),
-        page, y: first.y, x0: first.x,
-        bold: segs.every((s) => s.bold),
-        segmentos: segs.map((s) => s.text),
-        segmentosBold: segs.filter((s) => s.bold).map((s) => s.text),
-      });
+    }
+    grupos.push([it]);
+  }
+  return grupos.map((g) => g.sort((a, b) => a.x - b.x));
+}
+
+function ehLarga(grupo: ItemTexto[], larguraPagina: number): boolean {
+  if (grupo.some((i) => i.w > LIMITE_LARGURA * larguraPagina)) return true;
+  const xMin = grupo[0].x;
+  const xMax = Math.max(...grupo.map((i) => i.x + i.w));
+  let maiorVao = 0;
+  for (let i = 1; i < grupo.length; i++) {
+    maiorVao = Math.max(maiorVao, grupo[i].x - (grupo[i - 1].x + grupo[i - 1].w));
+  }
+  return xMax - xMin > LIMITE_LARGURA * larguraPagina && maiorVao < VAO_CONTINUO * larguraPagina;
+}
+
+/* ───────────── Histograma de x → calha entre colunas ───────────── */
+
+function acharCalha(itensEstreitos: ItemTexto[], larguraPagina: number): number | null {
+  if (itensEstreitos.length < 6) return null;
+  const cobertura = new Array<number>(BINS).fill(0);
+  for (const it of itensEstreitos) {
+    const ini = Math.max(0, Math.floor((it.x / larguraPagina) * BINS));
+    const fim = Math.min(BINS - 1, Math.floor(((it.x + it.w) / larguraPagina) * BINS));
+    for (let b = ini; b <= fim; b++) cobertura[b] += 1;
+  }
+  const total = cobertura.reduce((s, v) => s + v, 0);
+  if (total === 0) return null;
+
+  // Tolera poucos itens atravessando a calha (ex.: linha de rodapé um pouco mais larga).
+  const tolerancia = Math.floor(itensEstreitos.length * 0.06);
+  let melhorIni = -1;
+  let melhorTam = 0;
+  let b = Math.floor(BINS * 0.3);
+  const limite = Math.floor(BINS * 0.7);
+  while (b <= limite) {
+    if (cobertura[b] <= tolerancia) {
+      let fim = b;
+      while (fim + 1 < BINS && cobertura[fim + 1] <= tolerancia) fim++;
+      if (fim - b + 1 > melhorTam) {
+        melhorTam = fim - b + 1;
+        melhorIni = b;
+      }
+      b = fim + 1;
+    } else {
+      b++;
     }
   }
-  return out;
+  if (melhorTam < 2) return null;
+
+  let esquerda = 0;
+  for (let i = 0; i < melhorIni; i++) esquerda += cobertura[i];
+  const direita = total - esquerda;
+  if (esquerda < total * 0.15 || direita < total * 0.15) return null;
+
+  return ((melhorIni + melhorTam / 2) / BINS) * larguraPagina;
+}
+
+/* ───────────── Texto da linha ───────────── */
+
+function textoDaLinha(itens: ItemTexto[]): string {
+  let s = '';
+  let fim = -Infinity;
+  for (const it of itens) {
+    if (s && it.x - fim > it.h * 0.15 && !s.endsWith(' ') && !it.str.startsWith(' ')) s += ' ';
+    s += it.str;
+    fim = it.x + it.w;
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+const RE_RUIDO_PAGINA = /^(?:\d{1,3}|p[áa]gina\s+\d+(?:\s*(?:de|\/)\s*\d+)?|\d+\s*\/\s*\d+)$/i;
+
+function ehRuidoDePagina(texto: string, y: number, altura: number): boolean {
+  const naBorda = y > altura * 0.93 || y < altura * 0.04;
+  return naBorda && RE_RUIDO_PAGINA.test(texto);
+}
+
+/* ───────────── Página → linhas ───────────── */
+
+function linhasDaPagina(pagina: PaginaLida): Linha[] {
+  const { largura, altura, numero } = pagina;
+  const visuais: LinhaVisual[] = agruparPorY(pagina.itens).map((g) => ({
+    itens: g,
+    larga: ehLarga(g, largura),
+  }));
+  if (visuais.length === 0) return [];
+
+  // Segmentos consecutivos: largura total × colunas.
+  const segmentos: Segmento[] = [];
+  for (const lv of visuais) {
+    const ultimo = segmentos[segmentos.length - 1];
+    if (ultimo && ultimo.larga === lv.larga) ultimo.linhas.push(lv);
+    else segmentos.push({ larga: lv.larga, linhas: [lv] });
+  }
+
+  const idxEstreitos = segmentos.map((s, i) => (s.larga ? -1 : i)).filter((i) => i >= 0);
+  const primeiroEstreito = idxEstreitos.length ? idxEstreitos[0] : -1;
+  const ultimoEstreito = idxEstreitos.length ? idxEstreitos[idxEstreitos.length - 1] : -1;
+
+  const calha = acharCalha(
+    segmentos.filter((s) => !s.larga).flatMap((s) => s.linhas.flatMap((l) => l.itens)),
+    largura,
+  );
+
+  const saida: Linha[] = [];
+  const emitir = (grupo: ItemTexto[], banda: BandaPagina, coluna: 0 | 1 | null) => {
+    const texto = textoDaLinha(grupo);
+    const y = grupo[0].y;
+    if (!texto || ehRuidoDePagina(texto, y, altura)) return;
+    saida.push({ texto, pagina: numero, y, x: grupo[0].x, banda, coluna });
+  };
+
+  segmentos.forEach((seg, i) => {
+    if (seg.larga) {
+      // Banda superior: antes das colunas; inferior: depois; no meio, trata-se como central.
+      let banda: BandaPagina = 'central';
+      if (primeiroEstreito === -1 || i < primeiroEstreito) banda = 'superior';
+      else if (i > ultimoEstreito) banda = 'inferior';
+      for (const lv of seg.linhas) emitir(lv.itens, banda, null);
+      return;
+    }
+
+    const itens = seg.linhas.flatMap((l) => l.itens);
+    if (calha === null) {
+      for (const g of agruparPorY(itens)) emitir(g, 'central', null);
+      return;
+    }
+    const esquerda = itens.filter((it) => it.x + it.w / 2 < calha);
+    const direita = itens.filter((it) => it.x + it.w / 2 >= calha);
+    for (const g of agruparPorY(esquerda)) emitir(g, 'central', 0);
+    for (const g of agruparPorY(direita)) emitir(g, 'central', 1);
+  });
+
+  return saida;
+}
+
+export function construirLinhas(paginas: PaginaLida[]): Linha[] {
+  return paginas.flatMap((p) => linhasDaPagina(p));
+}
+
+/** Entrada em texto/Markdown (.md, .txt): uma Linha por linha do arquivo. */
+export function linhasDeTexto(conteudo: string): Linha[] {
+  return conteudo
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((bruta, i): Linha => ({
+      texto: limparLinhaMarkdown(bruta).trim(),
+      pagina: 1,
+      y: i,
+      x: 0,
+      banda: 'central',
+      coluna: null,
+    }))
+    .filter((l) => l.texto.length > 0);
 }

@@ -1,68 +1,226 @@
-export type Letra = "A" | "B" | "C" | "D" | "E";
-export type Dificuldade = "Fácil" | "Média" | "Difícil";
+import { z } from 'zod';
 
-export interface Item {
-  str: string; x: number; y: number; w: number; h: number;
-  bold: boolean; page: number;
+/* ───────────── Tipos de questão ───────────── */
+
+export type TipoQuestao = 'fechada' | 'certo_errado' | 'vf' | 'discursiva';
+
+export const TIPOS_QUESTAO: { valor: TipoQuestao; rotulo: string }[] = [
+  { valor: 'fechada', rotulo: 'Múltipla escolha' },
+  { valor: 'certo_errado', rotulo: 'Certo ou Errado' },
+  { valor: 'vf', rotulo: 'Verdadeiro ou Falso' },
+  { valor: 'discursiva', rotulo: 'Discursiva' },
+];
+
+export type Dificuldade = '' | 'facil' | 'media' | 'dificil';
+
+export const DIFICULDADES: { valor: Dificuldade; rotulo: string }[] = [
+  { valor: '', rotulo: 'Não definida' },
+  { valor: 'facil', rotulo: 'Fácil' },
+  { valor: 'media', rotulo: 'Média' },
+  { valor: 'dificil', rotulo: 'Difícil' },
+];
+
+/* ───────────── Avisos ───────────── */
+
+export type Aviso =
+  | 'SEM_GABARITO'
+  | 'SEM_ALTERNATIVAS'
+  | 'ALTERNATIVAS_INCOMPLETAS'
+  | 'ENUNCIADO_CURTO'
+  | 'GAP_NUMERACAO'
+  | 'CONFLITO_AREA'
+  | 'SEM_AREA';
+
+export const TODOS_AVISOS: Aviso[] = [
+  'CONFLITO_AREA',
+  'GAP_NUMERACAO',
+  'SEM_GABARITO',
+  'SEM_ALTERNATIVAS',
+  'ALTERNATIVAS_INCOMPLETAS',
+  'ENUNCIADO_CURTO',
+  'SEM_AREA',
+];
+
+/* ───────────── Dicionários ───────────── */
+
+export type PrioridadeTag = 'especifica' | 'normal';
+
+export interface MapeamentoArea {
+  tag: string;
+  area: string;
+  prioridade: PrioridadeTag;
 }
 
-export interface Linha {
-  text: string;
-  page: number;
-  y: number;
-  x0: number;
-  bold: boolean;
-  segmentos: string[];
-  segmentosBold: string[];
+export interface MapeamentoAssunto {
+  tag: string;
+  assunto: string;
 }
 
-export type Status =
-  | "OK"
-  | "SEM_GABARITO" | "ANULADA" | "GABARITO_INVALIDO"
-  | "ALT_FALTANDO" | "REF_IMAGEM"
-  | "NUM_DUPLICADO" | "FORA_DE_ORDEM"
-  | "DESCARTADA_SEM_ENUNCIADO" | "DESCARTADA_SEM_ALTERNATIVAS"
-  | "DESCARTADA_MANUAL";
+/* ───────────── Questão ───────────── */
 
-export interface QuestaoBruta {
-  numero: number;
-  tags: string[];
-  enunciado: string;
-  alternativas: string[];
-  codigoId?: string;
-  temComentarioProf: boolean;
-  respostaLocal?: Letra;
-  paginaIni: number;
+export interface Alternativa {
+  letra: string;
+  texto: string;
 }
 
-export interface Questao extends QuestaoBruta {
-  uid: string;
-  arquivo: string;
-  resposta: Letra | null;
-  status: Status[];
-  editada: boolean;
-  original?: Pick<Questao, "enunciado" | "alternativas" | "resposta" | "area" | "assunto" | "dificuldade">;
+export interface Questao {
+  id: string;
+  numero: number | null;
+  tipo: TipoQuestao;
   area: string;
   assunto: string;
-  dificuldade: Dificuldade;
-  instituicao: string | null;
+  instituicao: string;
   ano: number | null;
+  dificuldade: Dificuldade;
+  enunciado: string;
+  alternativas: Alternativa[];
+  resposta: string;
+  explicacao: string;
+  /** Campos internos (não exportados). */
+  avisos: Aviso[];
+  areasCandidatas: string[];
+  casoCompartilhado: boolean;
 }
+
+/** Saída bruta do parser, antes de área/assunto/banca/avisos. */
+export interface QuestaoBruta {
+  numero: number;
+  tipo: TipoQuestao;
+  enunciado: string;
+  alternativas: Alternativa[];
+  resposta: string;
+  explicacao: string;
+  casoCompartilhado: string | null;
+  gapAntes: boolean;
+}
+
+/* ───────────── Configuração ───────────── */
 
 export interface Config {
   areaPadrao: string;
-  dificuldadePadrao: Dificuldade;
-  instituicaoPadrao: string | null;
-  anoPadrao: number | null;
-  dicionarioArea: Record<string, string>;
+  assuntoPadrao: string;
+  instituicaoPadrao: string;
+  dicionarioArea: MapeamentoArea[];
+  dicionarioAssunto: MapeamentoAssunto[];
+  catalogoAssuntos: string[];
+  /** Maior salto aceito entre questões consecutivas (3 = pode faltar até 2). */
+  saltoMaximo: number;
+  /** Número da primeira questão do arquivo (null = detectar). */
+  numeroInicial: number | null;
 }
 
-export interface QuestaoExport {
-  tipo: "fechada";
-  area: string; assunto: string;
-  instituicao: string | null; ano: number | null;
-  dificuldade: Dificuldade;
-  enunciado: string; alternativas: string[];
-  resposta: Letra | null;
-  explicacao: null;
+export const DICIONARIO_AREA_PADRAO: MapeamentoArea[] = [
+  { tag: 'apendicite', area: 'Cirurgia Geral', prioridade: 'especifica' },
+  { tag: 'colecistite', area: 'Cirurgia Geral', prioridade: 'especifica' },
+  { tag: 'hernia', area: 'Cirurgia Geral', prioridade: 'especifica' },
+  { tag: 'abdome agudo', area: 'Cirurgia Geral', prioridade: 'normal' },
+  { tag: 'laparotomia', area: 'Cirurgia Geral', prioridade: 'normal' },
+  { tag: 'pre-natal', area: 'Ginecologia e Obstetrícia', prioridade: 'especifica' },
+  { tag: 'gestante', area: 'Ginecologia e Obstetrícia', prioridade: 'normal' },
+  { tag: 'gestacao', area: 'Ginecologia e Obstetrícia', prioridade: 'normal' },
+  { tag: 'recem-nascido', area: 'Pediatria', prioridade: 'especifica' },
+  { tag: 'lactente', area: 'Pediatria', prioridade: 'normal' },
+  { tag: 'crianca', area: 'Pediatria', prioridade: 'normal' },
+  { tag: 'diabetes', area: 'Clínica Médica', prioridade: 'normal' },
+  { tag: 'hipertensao', area: 'Clínica Médica', prioridade: 'normal' },
+  { tag: 'vigilancia epidemiologica', area: 'Medicina Preventiva', prioridade: 'normal' },
+];
+
+export const CONFIG_PADRAO: Config = {
+  areaPadrao: '',
+  assuntoPadrao: '',
+  instituicaoPadrao: '',
+  dicionarioArea: DICIONARIO_AREA_PADRAO,
+  dicionarioAssunto: [],
+  catalogoAssuntos: [],
+  saltoMaximo: 3,
+  numeroInicial: null,
+};
+
+/* ───────────── Leitura de PDF / linhas ───────────── */
+
+export interface ItemTexto {
+  str: string;
+  x: number;
+  /** Linha de base, medida a partir do topo da página. */
+  y: number;
+  w: number;
+  h: number;
+  pagina: number;
 }
+
+export interface PaginaLida {
+  numero: number;
+  largura: number;
+  altura: number;
+  itens: ItemTexto[];
+}
+
+export type BandaPagina = 'superior' | 'central' | 'inferior';
+
+export interface Linha {
+  texto: string;
+  pagina: number;
+  y: number;
+  x: number;
+  banda: BandaPagina;
+  coluna: 0 | 1 | null;
+}
+
+/* ───────────── Auditoria ───────────── */
+
+export interface Auditoria {
+  total: number;
+  primeiro: number | null;
+  ultimo: number | null;
+  intervalo: string;
+  gaps: number[];
+  duplicadas: number[];
+  semNumero: number;
+  comGabarito: number;
+  gabaritaveis: number;
+  taxaGabarito: number | null;
+  textoGabarito: string;
+  comAvisos: number;
+  porTipo: Record<TipoQuestao, number>;
+  paginasSemTexto: number[];
+}
+
+/* ───────────── Esquema de exportação (Zod discriminado) ───────────── */
+
+const alternativaSchema = z.object({ letra: z.string().min(1), texto: z.string().min(1) });
+
+const baseSchema = z.object({
+  area: z.string(),
+  assunto: z.string(),
+  instituicao: z.string(),
+  ano: z.number().int().min(1990).max(2026).nullable(),
+  dificuldade: z.enum(['', 'facil', 'media', 'dificil']),
+  enunciado: z.string().min(1),
+  explicacao: z.string(),
+});
+
+export const questaoExportSchema = z.discriminatedUnion('tipo', [
+  baseSchema.extend({
+    tipo: z.literal('fechada'),
+    alternativas: z.array(alternativaSchema).min(2).max(5),
+    resposta: z.string(),
+  }),
+  baseSchema.extend({
+    tipo: z.literal('certo_errado'),
+    alternativas: z.array(alternativaSchema).length(0),
+    resposta: z.enum(['C', 'E']).or(z.literal('')),
+  }),
+  baseSchema.extend({
+    tipo: z.literal('vf'),
+    alternativas: z.array(alternativaSchema).min(2),
+    resposta: z.string(),
+  }),
+  baseSchema.extend({
+    tipo: z.literal('discursiva'),
+    alternativas: z.array(alternativaSchema).length(0),
+    resposta: z.string(),
+  }),
+]);
+
+export type QuestaoExport = z.infer<typeof questaoExportSchema>;

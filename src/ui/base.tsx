@@ -2,7 +2,7 @@ import { useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { BookOpenCheck, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/useStore";
-import type { Status } from "@/types";
+type Status = string;
 
 export function Logo() {
   return (
@@ -17,7 +17,8 @@ export function Logo() {
 
 export function useSeletorArquivos() {
   const ref = useRef<HTMLInputElement>(null);
-  const adicionar = useStore((s) => s.adicionarArquivos);
+  const importar = useStore((s) => s.importar);
+  const adicionar = async (fs: File[]) => { for (const f of fs) await importar(f); };
   const input = (
     <input
       ref={ref}

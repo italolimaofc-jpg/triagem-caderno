@@ -1,128 +1,96 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
-import { Search } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Badges, Card, ChipOutline, ROTULO } from "@/ui/base";
-import { Pager } from "@/ui/TabBar";
-import { Editor } from "@/ui/Editor";
-import { filtrarQuestoes, useStore } from "@/store/useStore";
-import type { Status } from "@/types";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useStore } from "@/store/useStore";
+import { DIFICULDADES, type Dificuldade } from "@/types";
+import { CLASSE_BOTAO, CLASSE_INPUT, ChipAviso, Editor } from "@/ui/Editor";
 
 export const Route = createFileRoute("/revisar")({
   head: () => ({
     meta: [
       { title: "Revisar questões — Triagem Caderno" },
-      { name: "description", content: "Revise e corrija as questões extraídas, uma por vez." },
+      { name: "description", content: "Revise, corrija e edite em lote as questões extraídas." },
       { property: "og:title", content: "Revisar questões — Triagem Caderno" },
-      { property: "og:description", content: "Revise e corrija as questões extraídas, uma por vez." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:description", content: "Revise, corrija e edite em lote as questões extraídas." },
     ],
   }),
   component: Revisar,
 });
 
-const FILTROS: (Status | "TODAS")[] = ["TODAS", "OK", ...(Object.keys(ROTULO).filter((k) => k !== "OK") as Status[])];
-const LETRAS = ["A", "B", "C", "D", "E"];
-
 function Revisar() {
-  const { questoes, filtro, busca, indice, editandoUid, setFiltro, setBusca, setIndice, setEditando, descartarQuestao } = useStore();
-  const lista = useMemo(() => filtrarQuestoes(questoes, filtro, busca), [questoes, filtro, busca]);
-  const i = Math.min(indice, Math.max(0, lista.length - 1));
-  const q = lista[i];
-  const editando = !!q && editandoUid === q.uid;
+  const questoes = useStore((s) => s.questoes);
+  const atualizarQuestoes = useStore((s) => s.atualizarQuestoes);
+  const removerQuestoes = useStore((s) => s.removerQuestoes);
+  const [busca, setBusca] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [aberta, setAberta] = useState<string | null>(null);
+  const [lote, setLote] = useState({ area: "", assunto: "", instituicao: "", ano: "", dificuldade: "" });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const alvo = e.target as HTMLElement | null;
-      if (alvo && /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName)) return;
-      if (e.key === "ArrowLeft") setIndice(Math.max(0, i - 1));
-      if (e.key === "ArrowRight") setIndice(Math.min(lista.length - 1, i + 1));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [i, lista.length, setIndice]);
+  const lista = useMemo(() => {
+    const t = busca.trim().toLowerCase();
+    return t ? questoes.filter((q) => `${q.numero ?? ""} ${q.enunciado} ${q.area} ${q.assunto}`.toLowerCase().includes(t)) : questoes;
+  }, [questoes, busca]);
 
-  if (!questoes.length) {
-    return (
-      <Card className="text-center">
-        <p className="text-muted">Nenhuma questão ainda. Envie um arquivo na aba <Link to="/" className="text-ink underline underline-offset-4">Enviar</Link>.</p>
-      </Card>
-    );
-  }
+  const alternar = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const todas = lista.length > 0 && lista.every((q) => sel.has(q.id));
+  const ids = [...sel];
+
+  const aplicarLote = () => {
+    const patch: Partial<import("@/types").Questao> = {};
+    if (lote.area) patch.area = lote.area;
+    if (lote.assunto) patch.assunto = lote.assunto;
+    if (lote.instituicao) patch.instituicao = lote.instituicao;
+    if (lote.ano) patch.ano = Number(lote.ano) || null;
+    if (lote.dificuldade) patch.dificuldade = lote.dificuldade as Dificuldade;
+    if (Object.keys(patch).length) atualizarQuestoes(ids, patch);
+  };
+
+  if (!questoes.length) return <p className="text-sm text-muted">Nenhuma questão carregada. Envie um arquivo na aba Enviar.</p>;
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            aria-label="Buscar no texto"
-            placeholder="Buscar no texto…"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            className="h-12 w-full rounded-btn border border-line bg-card pl-9 pr-3 text-ink placeholder:text-muted"
-          />
-        </label>
-        <select
-          aria-label="Filtrar por status"
-          value={filtro}
-          onChange={(e) => setFiltro(e.target.value as Status | "TODAS")}
-          className="h-12 rounded-btn border border-line bg-card px-3 text-ink"
-        >
-          {FILTROS.map((f) => <option key={f} value={f}>{f === "TODAS" ? "Todos os status" : ROTULO[f]}</option>)}
-        </select>
-      </div>
+    <div className="space-y-4 pb-24">
+      <h1 className="font-serif text-4xl">Revisar</h1>
+      <input className={CLASSE_INPUT} placeholder="Buscar por número, texto, área ou assunto" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={todas} onChange={() => setSel(todas ? new Set() : new Set(lista.map((q) => q.id)))} />
+        Selecionar todas ({lista.length})
+      </label>
 
-      {!q ? (
-        <Card><p className="text-muted">Nenhuma questão corresponde ao filtro.</p></Card>
-      ) : editando ? (
-        <Editor key={q.uid} q={q} onFechar={() => setEditando(null)} />
-      ) : (
-        <Card className="space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="font-serif text-3xl">Questão {q.numero}</h2>
-              <span className="truncate text-xs text-muted">{q.arquivo} · p. {q.paginaIni}</span>
-            </div>
-            <Badges status={q.status} />
+      {sel.size > 0 && (
+        <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-900/80 p-3">
+          <p className="text-sm font-medium">{sel.size} selecionada(s) — edição em lote</p>
+          <div className="grid gap-2 sm:grid-cols-5">
+            <input className={CLASSE_INPUT} placeholder="Área" value={lote.area} onChange={(e) => setLote({ ...lote, area: e.target.value })} />
+            <input className={CLASSE_INPUT} placeholder="Assunto" value={lote.assunto} onChange={(e) => setLote({ ...lote, assunto: e.target.value })} />
+            <input className={CLASSE_INPUT} placeholder="Instituição" value={lote.instituicao} onChange={(e) => setLote({ ...lote, instituicao: e.target.value })} />
+            <input className={CLASSE_INPUT} placeholder="Ano" inputMode="numeric" value={lote.ano} onChange={(e) => setLote({ ...lote, ano: e.target.value })} />
+            <select className={CLASSE_INPUT} value={lote.dificuldade} onChange={(e) => setLote({ ...lote, dificuldade: e.target.value })}>
+              <option value="">Dificuldade (manter)</option>
+              {DIFICULDADES.filter((d) => d.valor).map((d) => <option key={d.valor} value={d.valor}>{d.rotulo}</option>)}
+            </select>
           </div>
-          {q.tags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {q.tags.map((t, k) => <span key={k} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{t}</span>)}
-            </div>
-          )}
-          <p className="whitespace-pre-line leading-relaxed text-ink">{q.enunciado || <em className="text-muted">(sem enunciado)</em>}</p>
-          <ol className="space-y-2">
-            {q.alternativas.map((a, k) => (
-              <li
-                key={k}
-                className={cn(
-                  "grid grid-cols-[1.5rem_minmax(0,1fr)] gap-2 rounded-btn border border-line px-3 py-2.5",
-                  q.resposta === LETRAS[k] && "border-brand bg-brand-soft",
-                )}
-              >
-                <span className="font-semibold">{LETRAS[k]}</span>
-                <span className="text-ink">{a}</span>
-              </li>
-            ))}
-          </ol>
-          <p className="text-xs text-muted">{q.area} · {q.dificuldade}{q.assunto ? ` · ${q.assunto}` : ""}</p>
-          <div className="flex gap-2">
-            <ChipOutline onClick={() => setEditando(q.uid)}>Editar</ChipOutline>
-            <ChipOutline onClick={() => descartarQuestao(q.uid)}>
-              {q.status.includes("DESCARTADA_MANUAL") ? "Reincluir" : "Descartar"}
-            </ChipOutline>
+          <div className="flex flex-wrap gap-2">
+            <button className={CLASSE_BOTAO} onClick={aplicarLote}>Aplicar às selecionadas</button>
+            <button className={CLASSE_BOTAO} onClick={() => { removerQuestoes(ids); setSel(new Set()); }}>Remover selecionadas</button>
+            <button className={CLASSE_BOTAO} onClick={() => setSel(new Set())}>Limpar seleção</button>
           </div>
-        </Card>
+        </div>
       )}
 
-      <Pager
-        atual={lista.length ? i + 1 : 0}
-        total={lista.length}
-        anterior={() => setIndice(Math.max(0, i - 1))}
-        proxima={() => setIndice(Math.min(lista.length - 1, i + 1))}
-      />
+      <ul className="space-y-2">
+        {lista.map((q) => (
+          <li key={q.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+              <input type="checkbox" aria-label={`Selecionar questão ${q.numero ?? ""}`} checked={sel.has(q.id)} onChange={() => alternar(q.id)} className="mt-1" />
+              <button className="min-w-0 text-left" onClick={() => setAberta(aberta === q.id ? null : q.id)}>
+                <p className="text-xs text-zinc-400">Questão {q.numero ?? "?"} · {q.area || "sem área"} · {q.assunto || "sem assunto"}</p>
+                <p className="truncate text-sm">{q.enunciado}</p>
+                <div className="mt-1 flex flex-wrap gap-1">{q.avisos.map((a) => <ChipAviso key={a} aviso={a} />)}</div>
+              </button>
+            </div>
+            {aberta === q.id && <div className="mt-3"><Editor questao={q} /></div>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
