@@ -39,7 +39,7 @@ function PaginaInicial() {
           Triagem <em className="text-red-500">Caderno</em>
         </h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Extraia questões de PDF ou Markdown para o JSON do CadernoMQ — tudo no seu navegador, sem IA.
+          Extraia questões de PDF ou Markdown para o JSON do Caderno tudo no seu navegador, sem IA.
         </p>
       </header>
 
