@@ -3,6 +3,7 @@ import { useRef, useState, type DragEvent } from 'react';
 import { useStore } from '../store/useStore';
 import { CLASSE_BOTAO } from '../ui/Editor';
 import { PainelAuditoria } from '../ui/PainelAuditoria';
+import { PromptIa } from '../ui/PromptIa';
 
 export const Route = createFileRoute('/')({
   head: () => ({ meta: [
@@ -97,6 +98,8 @@ function PaginaInicial() {
           )}
         </div>
       )}
+
+      <PromptIa />
 
       {questoes.length > 0 && (
         <>

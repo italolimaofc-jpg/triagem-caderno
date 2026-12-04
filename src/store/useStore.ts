@@ -52,12 +52,12 @@ interface Estado extends EstadoPersistido {
 }
 
 /** Aplica um patch; se a área mudar numa questão em conflito, o conflito é resolvido. */
-function aplicarPatch(q: Questao, patch: Partial<Questao>): Questao {
+function aplicarPatch(q: Questao, patch: Partial<Questao>, alternativasEsperadas: number): Questao {
   let novo: Questao = { ...q, ...patch };
   if (patch.area !== undefined && q.avisos.includes('CONFLITO_AREA')) {
-    novo = resolverConflitoArea(novo, patch.area);
+    novo = resolverConflitoArea(novo, patch.area, alternativasEsperadas);
   }
-  return recalcularAvisos(novo);
+  return recalcularAvisos(novo, alternativasEsperadas);
 }
 
 const trocarEm = <T,>(lista: T[], indice: number, parcial: Partial<T>): T[] =>
@@ -74,8 +74,15 @@ export const useStore = create<Estado>()(
       erro: null,
       erroEscaneado: false,
 
-      setConfig: (parcial) => set((s) => ({ config: { ...s.config, ...parcial } })),
-      restaurarConfigPadrao: () => set({ config: CONFIG_PADRAO }),
+      setConfig: (parcial) => set((s) => {
+        const config: Config = { ...s.config, ...parcial };
+        if (config.alternativasEsperadas === s.config.alternativasEsperadas) return { config };
+        return { config, questoes: s.questoes.map((q) => recalcularAvisos(q, config.alternativasEsperadas)) };
+      }),
+      restaurarConfigPadrao: () => set((s) => ({
+        config: CONFIG_PADRAO,
+        questoes: s.questoes.map((q) => recalcularAvisos(q, CONFIG_PADRAO.alternativasEsperadas)),
+      })),
 
       adicionarMapeamentoArea: (m) =>
         set((s) => ({ config: { ...s.config, dicionarioArea: [...s.config.dicionarioArea, m] } })),
@@ -155,11 +162,11 @@ export const useStore = create<Estado>()(
       },
 
       atualizarQuestao: (id, patch) =>
-        set((s) => ({ questoes: s.questoes.map((q) => (q.id === id ? aplicarPatch(q, patch) : q)) })),
+        set((s) => ({ questoes: s.questoes.map((q) => (q.id === id ? aplicarPatch(q, patch, s.config.alternativasEsperadas) : q)) })),
 
       atualizarQuestoes: (ids, patch) => {
         const alvo = new Set(ids);
-        set((s) => ({ questoes: s.questoes.map((q) => (alvo.has(q.id) ? aplicarPatch(q, patch) : q)) }));
+        set((s) => ({ questoes: s.questoes.map((q) => (alvo.has(q.id) ? aplicarPatch(q, patch, s.config.alternativasEsperadas) : q)) }));
       },
 
       removerQuestoes: (ids) => {
@@ -169,7 +176,7 @@ export const useStore = create<Estado>()(
 
       resolverConflito: (id, area) =>
         set((s) => ({
-          questoes: s.questoes.map((q) => (q.id === id ? resolverConflitoArea(q, area) : q)),
+          questoes: s.questoes.map((q) => (q.id === id ? resolverConflitoArea(q, area, s.config.alternativasEsperadas) : q)),
         })),
 
       removerAviso: (id, aviso) =>
@@ -190,7 +197,7 @@ export const useStore = create<Estado>()(
     }),
     {
       name: 'triagem-caderno',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
       partialize: (s): EstadoPersistido => ({
         config: s.config,
@@ -214,6 +221,10 @@ export const useStore = create<Estado>()(
             casoCompartilhado: q.casoCompartilhado ?? false,
             numero: q.numero ?? null,
           }));
+        }
+        if (versao < 3) {
+          const esperadas = e.config?.alternativasEsperadas ?? CONFIG_PADRAO.alternativasEsperadas;
+          e.questoes = (e.questoes ?? []).map((q) => recalcularAvisos(q, esperadas));
         }
         return e as EstadoPersistido;
       },

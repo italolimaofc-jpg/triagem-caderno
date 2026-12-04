@@ -29,7 +29,8 @@ export type Aviso =
   | 'ENUNCIADO_CURTO'
   | 'GAP_NUMERACAO'
   | 'CONFLITO_AREA'
-  | 'SEM_AREA';
+  | 'SEM_AREA'
+  | 'REF_IMAGEM';
 
 export const TODOS_AVISOS: Aviso[] = [
   'CONFLITO_AREA',
@@ -39,6 +40,7 @@ export const TODOS_AVISOS: Aviso[] = [
   'ALTERNATIVAS_INCOMPLETAS',
   'ENUNCIADO_CURTO',
   'SEM_AREA',
+  'REF_IMAGEM',
 ];
 
 /* ───────────── Dicionários ───────────── */
@@ -100,6 +102,8 @@ export interface Config {
   areaPadrao: string;
   assuntoPadrao: string;
   instituicaoPadrao: string;
+  anoPadrao: number | null;
+  alternativasEsperadas: 4 | 5;
   dicionarioArea: MapeamentoArea[];
   dicionarioAssunto: MapeamentoAssunto[];
   catalogoAssuntos: string[];
@@ -130,6 +134,8 @@ export const CONFIG_PADRAO: Config = {
   areaPadrao: '',
   assuntoPadrao: '',
   instituicaoPadrao: '',
+  anoPadrao: null,
+  alternativasEsperadas: 5,
   dicionarioArea: DICIONARIO_AREA_PADRAO,
   dicionarioAssunto: [],
   catalogoAssuntos: [],

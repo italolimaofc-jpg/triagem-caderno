@@ -1,4 +1,5 @@
 import type { Auditoria, Aviso, Questao, TipoQuestao } from '../types';
+import { PREFIXO_CASO, RE_REF_IMAGEM } from './regex';
 
 export const ROTULO_AVISO: Record<Aviso, string> = {
   SEM_GABARITO: 'Sem gabarito',
@@ -8,16 +9,18 @@ export const ROTULO_AVISO: Record<Aviso, string> = {
   GAP_NUMERACAO: 'Lacuna na numeração',
   CONFLITO_AREA: 'Conflito de área',
   SEM_AREA: 'Sem área',
+  REF_IMAGEM: 'Cita imagem',
 };
 
 export const DESCRICAO_AVISO: Record<Aviso, string> = {
   SEM_GABARITO: 'Nenhuma resposta válida foi encontrada para esta questão.',
   SEM_ALTERNATIVAS: 'Não foram detectadas alternativas suficientes para o tipo da questão.',
-  ALTERNATIVAS_INCOMPLETAS: 'Há menos de 2 alternativas ou alguma está vazia.',
+  ALTERNATIVAS_INCOMPLETAS: 'Há menos alternativas do que o esperado (veja Configurações) ou alguma está vazia.',
   ENUNCIADO_CURTO: 'O enunciado tem menos de 15 caracteres; pode ter sido cortado.',
   GAP_NUMERACAO: 'A numeração saltou antes desta questão: pode haver questão não detectada.',
   CONFLITO_AREA: 'Tags de áreas diferentes empataram em prioridade. Escolha a área correta.',
   SEM_AREA: 'Nenhuma área foi definida.',
+  REF_IMAGEM: 'O enunciado faz referência a imagem, figura ou exame visual.',
 };
 
 export type Gravidade = 'erro' | 'atencao';
@@ -30,6 +33,7 @@ export const GRAVIDADE_AVISO: Record<Aviso, Gravidade> = {
   GAP_NUMERACAO: 'atencao',
   CONFLITO_AREA: 'atencao',
   SEM_AREA: 'atencao',
+  REF_IMAGEM: 'atencao',
 };
 
 /** Avisos que vêm do processamento e só saem por ação do usuário. */
@@ -43,6 +47,7 @@ const ORDEM: Aviso[] = [
   'SEM_GABARITO',
   'ENUNCIADO_CURTO',
   'SEM_AREA',
+  'REF_IMAGEM',
 ];
 
 export function respostaValida(q: Pick<Questao, 'tipo' | 'resposta' | 'alternativas'>): boolean {
@@ -61,34 +66,43 @@ export function respostaValida(q: Pick<Questao, 'tipo' | 'resposta' | 'alternati
   }
 }
 
-export function calcularAvisos(q: Questao): Aviso[] {
+/** Não replica um aviso de imagem presente apenas no caso compartilhado. */
+export function textoProprioDaQuestao(enunciado: string): string {
+  const texto = enunciado.trimStart();
+  if (!texto.startsWith(PREFIXO_CASO)) return enunciado;
+  const partes = texto.slice(PREFIXO_CASO.length).split('\n\n').filter((p) => p.trim().length > 0);
+  return partes.length >= 2 ? partes.slice(1).join('\n\n') : '';
+}
+
+export function calcularAvisos(q: Questao, alternativasEsperadas = 5): Aviso[] {
   const set = new Set<Aviso>(q.avisos.filter((a) => AVISOS_PERSISTENTES.includes(a)));
   const alts = q.alternativas;
 
   if (q.tipo === 'fechada') {
     if (alts.length === 0) set.add('SEM_ALTERNATIVAS');
-    else if (alts.length < 2 || alts.some((a) => !a.texto.trim())) set.add('ALTERNATIVAS_INCOMPLETAS');
+    else if (alts.length < 2 || alts.length < alternativasEsperadas || alts.some((a) => !a.texto.trim())) set.add('ALTERNATIVAS_INCOMPLETAS');
   }
   if (q.tipo === 'vf' && alts.length < 2) set.add('SEM_ALTERNATIVAS');
   if (q.tipo !== 'discursiva' && !respostaValida(q)) set.add('SEM_GABARITO');
   if (q.enunciado.trim().length < 15) set.add('ENUNCIADO_CURTO');
   if (!q.area.trim()) set.add('SEM_AREA');
+  if (RE_REF_IMAGEM.test(textoProprioDaQuestao(q.enunciado))) set.add('REF_IMAGEM');
 
   return ORDEM.filter((a) => set.has(a));
 }
 
-export function recalcularAvisos(q: Questao): Questao {
-  return { ...q, avisos: calcularAvisos(q) };
+export function recalcularAvisos(q: Questao, alternativasEsperadas = 5): Questao {
+  return { ...q, avisos: calcularAvisos(q, alternativasEsperadas) };
 }
 
 /** Define a área, remove o aviso CONFLITO_AREA e limpa as candidatas. */
-export function resolverConflitoArea(q: Questao, area: string): Questao {
+export function resolverConflitoArea(q: Questao, area: string, alternativasEsperadas = 5): Questao {
   return recalcularAvisos({
     ...q,
     area,
     areasCandidatas: [],
     avisos: q.avisos.filter((a): boolean => a !== "CONFLITO_AREA"),
-  });
+  }, alternativasEsperadas);
 }
 
 export function statusQuestao(q: Questao): 'ok' | 'atencao' | 'erro' {

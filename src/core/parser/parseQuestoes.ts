@@ -97,6 +97,16 @@ function analisarLinhas(linhas: string[]): Analise {
       continue;
     }
 
+    // Proposições seguidas de A) pertencem ao enunciado de múltipla escolha.
+    if (itensVf.length > 0 && alternativas.length === 0) {
+      const inicioAlternativas = RE_ALTERNATIVA.exec(texto);
+      if (inicioAlternativas && (inicioAlternativas[1] ?? inicioAlternativas[2]).toUpperCase() === LETRAS[0]) {
+        for (const item of itensVf) enunciado.push(`( ${item.marca || ' '} ) ${item.texto}`);
+        itensVf.length = 0;
+        alvo = null;
+      }
+    }
+
     const v = RE_ITEM_VF.exec(texto);
     if (v && alternativas.length === 0) {
       itensVf.push({ marca: v[1].toUpperCase(), texto: v[2].trim() });

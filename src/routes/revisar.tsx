@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useStore } from "@/store/useStore";
-import { DIFICULDADES, type Dificuldade } from "@/types";
+import { DIFICULDADES, TIPOS_QUESTAO, type Dificuldade, type TipoQuestao } from "@/types";
 import { CLASSE_BOTAO, CLASSE_INPUT, ChipAviso, Editor } from "@/ui/Editor";
 
 export const Route = createFileRoute("/revisar")({
@@ -25,7 +25,7 @@ function Revisar() {
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [aberta, setAberta] = useState<string | null>(null);
-  const [lote, setLote] = useState({ area: "", assunto: "", instituicao: "", ano: "", dificuldade: "" });
+  const [lote, setLote] = useState({ area: "", assunto: "", instituicao: "", ano: "", dificuldade: "", tipo: "" as "" | TipoQuestao });
 
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -44,6 +44,14 @@ function Revisar() {
     if (lote.ano) patch.ano = Number(lote.ano) || null;
     if (lote.dificuldade) patch.dificuldade = lote.dificuldade as Dificuldade;
     if (Object.keys(patch).length) atualizarQuestoes(ids, patch);
+    if (lote.tipo) {
+      const tipo = lote.tipo;
+      const diferentes = questoes.filter((q) => sel.has(q.id) && q.tipo !== tipo).map((q) => q.id);
+      if (diferentes.length) atualizarQuestoes(diferentes,
+        tipo === "certo_errado" || tipo === "discursiva"
+          ? { tipo, resposta: "", alternativas: [] }
+          : { tipo, resposta: "" });
+    }
   };
 
   if (!questoes.length) return <p className="text-sm text-muted">Nenhuma questão carregada. Envie um arquivo na aba Enviar.</p>;
@@ -60,7 +68,7 @@ function Revisar() {
       {sel.size > 0 && (
         <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-900/80 p-3">
           <p className="text-sm font-medium">{sel.size} selecionada(s) — edição em lote</p>
-          <div className="grid gap-2 sm:grid-cols-5">
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <input className={CLASSE_INPUT} placeholder="Área" value={lote.area} onChange={(e) => setLote({ ...lote, area: e.target.value })} />
             <input className={CLASSE_INPUT} placeholder="Assunto" value={lote.assunto} onChange={(e) => setLote({ ...lote, assunto: e.target.value })} />
             <input className={CLASSE_INPUT} placeholder="Instituição" value={lote.instituicao} onChange={(e) => setLote({ ...lote, instituicao: e.target.value })} />
@@ -68,6 +76,10 @@ function Revisar() {
             <select className={CLASSE_INPUT} value={lote.dificuldade} onChange={(e) => setLote({ ...lote, dificuldade: e.target.value })}>
               <option value="">Dificuldade (manter)</option>
               {DIFICULDADES.filter((d) => d.valor).map((d) => <option key={d.valor} value={d.valor}>{d.rotulo}</option>)}
+            </select>
+            <select aria-label="Tipo de questão em lote" className={CLASSE_INPUT} value={lote.tipo} onChange={(e) => setLote({ ...lote, tipo: e.target.value as "" | TipoQuestao })}>
+              <option value="">Tipo de questão (manter)</option>
+              {TIPOS_QUESTAO.map((t) => <option key={t.valor} value={t.valor}>{t.rotulo}</option>)}
             </select>
           </div>
           <div className="flex flex-wrap gap-2">

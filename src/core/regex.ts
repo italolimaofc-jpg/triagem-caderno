@@ -5,6 +5,8 @@ export const normalizar = (s: string): string =>
 
 export const escaparRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export const PREFIXO_CASO = '[CASO CLÍNICO COMPARTILHADO]';
+
 /* ───────────── Início de questão ─────────────
  * Aceita: "Questão 01", "QUESTÃO 1:", "Q. 1", "Item 01",
  *         "01.", "1.", "01)", "1 -", "(01)", "[01]"
@@ -104,7 +106,10 @@ export function ehLinhaDePares(texto: string): boolean {
 export const RE_JULGUE = /\bjulgue\b|assinale\s+(?:certo|errado)|\(\s*\)\s*certo\s*\(\s*\)\s*errado/i;
 
 /** Itens de lista dentro do enunciado (I, II, 1., -, •). */
-export const RE_ITEM_LISTA = /^(?:[-•*●▪]\s|(?:[IVX]{1,4}|\d{1,2})\s*[-–.)]\s)/;
+export const RE_ITEM_LISTA = /^(?:[-•*●▪]\s|(?:[IVX]{1,4}|\d{1,2})\s*[-–.)]\s|\(\s*[VFvf]?\s*\)\s)/;
+
+/** Referências explícitas a imagens, sem estado entre chamadas. */
+export const RE_REF_IMAGEM = /\b(figura|imagem|foto|radiografia|ecg|eletrocardiograma|tomografia|ultrassonografia|resson[âa]ncia|radiologia|esquema)\s+(abaixo|a\s+seguir|acima|ao\s+lado|anexa?)|\[imagem\]|!\[.*?\]\(.*?\)/i;
 
 /* ───────────── Banca e ano ───────────── */
 

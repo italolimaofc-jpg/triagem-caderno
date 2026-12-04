@@ -33,3 +33,6 @@ use the editor.
 - Keep partial V/F selections in an editor-local draft keyed to the question, type, item count and saved answer; only save complete sequences so existing validation and export remain unchanged.
 
 - PDF graphical separators are optional hints for column splitting, with histogram fallback; preserve text extraction when graphics cannot be read.
+
+- Keep shared-case markers in the regex module to avoid circular imports between assembly and warning calculation.
+- Pass configured expected alternative counts through every warning recalculation, including edits, conflict resolution and saved-state migration.

@@ -7,10 +7,10 @@ import type {
   QuestaoBruta,
   QuestaoExport,
 } from '../types';
-import { detectarBancaAno, escaparRegex, normalizar } from './regex';
+import { PREFIXO_CASO, detectarBancaAno, escaparRegex, normalizar } from './regex';
 import { recalcularAvisos } from './status';
 
-export const PREFIXO_CASO = '[CASO CLÍNICO COMPARTILHADO]';
+export { PREFIXO_CASO };
 
 export function gerarId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -110,7 +110,7 @@ export function montarQuestoes(brutas: QuestaoBruta[], config: Config): Questao[
       area: area.area,
       assunto: resolverAssunto(busca, config.dicionarioAssunto, config.assuntoPadrao),
       instituicao: instituicao || config.instituicaoPadrao,
-      ano,
+      ano: ano ?? config.anoPadrao,
       dificuldade: '',
       enunciado,
       alternativas: b.alternativas,
@@ -120,7 +120,7 @@ export function montarQuestoes(brutas: QuestaoBruta[], config: Config): Questao[
       areasCandidatas: area.candidatas,
       casoCompartilhado: b.casoCompartilhado !== null,
     };
-    return recalcularAvisos(q);
+    return recalcularAvisos(q, config.alternativasEsperadas);
   });
 }
 
@@ -130,7 +130,7 @@ export function reclassificarAreas(questoes: Questao[], config: Config): Questao
     const r = resolverArea(textoParaBusca(q), config.dicionarioArea, config.areaPadrao);
     const avisos: Aviso[] = q.avisos.filter((a) => a !== 'CONFLITO_AREA');
     if (r.conflito) avisos.push('CONFLITO_AREA');
-    return recalcularAvisos({ ...q, area: r.area, areasCandidatas: r.candidatas, avisos });
+    return recalcularAvisos({ ...q, area: r.area, areasCandidatas: r.candidatas, avisos }, config.alternativasEsperadas);
   });
 }
 

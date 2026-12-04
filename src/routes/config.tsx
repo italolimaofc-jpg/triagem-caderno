@@ -53,6 +53,7 @@ function PaginaConfig() {
   const [novaTagAssunto, setNovaTagAssunto] = useState('');
   const [novoAssunto, setNovoAssunto] = useState('');
   const [catalogoTexto, setCatalogoTexto] = useState(config.catalogoAssuntos.join('\n'));
+  const [anoTexto, setAnoTexto] = useState(config.anoPadrao === null ? '' : String(config.anoPadrao));
 
   const adicionarMapeamentoArea = () => {
     if (!novaTag.trim() || !novaArea.trim()) return;
@@ -102,6 +103,35 @@ function PaginaConfig() {
               value={config.instituicaoPadrao}
               onChange={(e) => setConfig({ instituicaoPadrao: e.target.value })}
             />
+          </div>
+          <div>
+            <label htmlFor="ano-padrao" className={CLASSE_ROTULO}>Ano padrão (1990–2026)</label>
+            <input
+              id="ano-padrao"
+              type="number"
+              min={1990}
+              max={2026}
+              inputMode="numeric"
+              className={CLASSE_INPUT}
+              value={anoTexto}
+              onChange={(e) => {
+                setAnoTexto(e.target.value);
+                const n = Number(e.target.value);
+                setConfig({ anoPadrao: Number.isInteger(n) && n >= 1990 && n <= 2026 ? n : null });
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="alternativas-esperadas" className={CLASSE_ROTULO}>Alternativas esperadas</label>
+            <select
+              id="alternativas-esperadas"
+              className={CLASSE_INPUT}
+              value={config.alternativasEsperadas}
+              onChange={(e) => setConfig({ alternativasEsperadas: e.target.value === '4' ? 4 : 5 })}
+            >
+              <option value={4}>4 alternativas (A–D)</option>
+              <option value={5}>5 alternativas (A–E)</option>
+            </select>
           </div>
         </div>
         <button
@@ -295,6 +325,7 @@ function PaginaConfig() {
             if (window.confirm('Restaurar todas as configurações para o padrão?')) {
               restaurar();
               setCatalogoTexto('');
+              setAnoTexto('');
             }
           }}
         >
