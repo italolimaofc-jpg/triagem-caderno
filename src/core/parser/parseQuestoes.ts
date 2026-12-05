@@ -80,8 +80,9 @@ function analisarLinhas(linhas: string[]): Analise {
   for (const texto of linhas) {
     if (texto === MARCADOR_DIVISOR) {
       alvo = null;
+      bloquearTextoSolto =
+        bloquearTextoSolto || estado === 'expl' || alternativas.length >= 2 || itensVf.length >= 2;
       if (estado === 'expl') estado = 'enun';
-      bloquearTextoSolto = alternativas.length >= 2 || itensVf.length >= 2;
       continue;
     }
     if (estado === 'expl') {
