@@ -264,9 +264,10 @@ export const useStore = create<Estado>()(
           if (execucao !== execucaoAtual) return;
           if (!(e instanceof DOMException && e.name === 'AbortError')) {
             set({
-              erro: e instanceof ErroArquivosLocais
-                ? e.message
-                : "Não foi possível reconhecer o PDF. Confira sua conexão para baixar os arquivos do OCR e tente novamente.",
+              erro:
+                e instanceof ErroArquivosLocais
+                  ? e.message
+                  : "Não foi possível reconhecer o PDF. Confira sua conexão para baixar os arquivos do OCR e tente novamente.",
               erroEscaneado: true,
               arquivoEscaneado: arquivo,
             });
