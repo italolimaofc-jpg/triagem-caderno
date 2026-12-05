@@ -54,12 +54,14 @@ export function resolverArea(
   texto: string,
   dicionario: MapeamentoArea[],
   areaPadrao: string,
+  enunciado = texto,
 ): ResultadoArea {
   const alvo = normalizar(texto);
+  const foco = normalizar(enunciado);
   const acionadas = dicionario.filter((m) => {
     if (!m.area.trim()) return false;
     const re = regexDaTag(m.tag);
-    return re !== null && re.test(alvo);
+    return re !== null && re.test(m.origem === 'catalogo' ? foco : alvo);
   });
   if (acionadas.length === 0) return { area: areaPadrao, candidatas: [], conflito: false };
 
@@ -75,11 +77,15 @@ export function resolverAssunto(
   texto: string,
   dicionario: MapeamentoAssunto[],
   assuntoPadrao: string,
+  area?: string,
+  enunciado = texto,
 ): string {
   const alvo = normalizar(texto);
+  const foco = normalizar(enunciado);
   for (const m of dicionario) {
+    if (m.area && normalizar(m.area).trim() !== normalizar(area ?? '').trim()) continue;
     const re = regexDaTag(m.tag);
-    if (re && m.assunto.trim() && re.test(alvo)) return m.assunto;
+    if (re && m.assunto.trim() && re.test(m.origem === 'catalogo' ? foco : alvo)) return m.assunto;
   }
   return assuntoPadrao;
 }
@@ -102,7 +108,7 @@ export function montarQuestoes(
       : textoLimpo;
 
     const busca = textoParaBusca({ enunciado, alternativas: b.alternativas, explicacao: b.explicacao });
-    const area = resolverArea(busca, config.dicionarioArea, config.areaPadrao);
+    const area = resolverArea(busca, config.dicionarioArea, config.areaPadrao, enunciado);
 
     const avisos: Aviso[] = [];
     if (b.gapAntes) avisos.push('GAP_NUMERACAO');
@@ -113,7 +119,7 @@ export function montarQuestoes(
       numero: b.numero,
       tipo: b.tipo,
       area: area.area,
-      assunto: resolverAssunto(busca, config.dicionarioAssunto, config.assuntoPadrao),
+      assunto: resolverAssunto(busca, config.dicionarioAssunto, config.assuntoPadrao, area.area, enunciado),
       instituicao: instituicao || config.instituicaoPadrao,
       ano: ano ?? config.anoPadrao,
       dificuldade: '',
@@ -138,7 +144,7 @@ export function montarQuestoes(
 /** Reaplica o dicionário de áreas (útil após editar prioridades em Configurações). */
 export function reclassificarAreas(questoes: Questao[], config: Config): Questao[] {
   return questoes.map((q) => {
-    const r = resolverArea(textoParaBusca(q), config.dicionarioArea, config.areaPadrao);
+    const r = resolverArea(textoParaBusca(q), config.dicionarioArea, config.areaPadrao, q.enunciado);
     const avisos: Aviso[] = q.avisos.filter((a) => a !== 'CONFLITO_AREA');
     if (r.conflito) avisos.push('CONFLITO_AREA');
     return recalcularAvisos({ ...q, area: r.area, areasCandidatas: r.candidatas, avisos }, config.alternativasEsperadas);
@@ -156,7 +162,7 @@ export function aplicarAssuntoPadraoEm(
   return questoes.map((q) => {
     if (alvo && !alvo.has(q.id)) return q;
     if (q.assunto.trim() && !sobrescrever) return q;
-    const assunto = resolverAssunto(textoParaBusca(q), config.dicionarioAssunto, config.assuntoPadrao);
+    const assunto = resolverAssunto(textoParaBusca(q), config.dicionarioAssunto, config.assuntoPadrao, q.area, q.enunciado);
     return assunto ? { ...q, assunto } : q;
   });
 }

@@ -60,14 +60,23 @@ export const useCatalogo = create<EstadoCatalogo>((set, get) => {
           redirect: "error",
           signal: AbortSignal.timeout(8000),
         });
+        const fonte = resposta.headers.get("X-Catalogo-Fonte");
+        const reserva = fonte !== "banco";
         if (resposta.status === 304 && cache?.etag) {
-          set({ origem: "caderno" });
+          set({ origem: reserva ? "cache" : "caderno" });
           return;
         }
         if (!resposta.ok) throw new Error("Catálogo indisponível.");
         const catalogo = lerCatalogo(await resposta.json());
+        // The older endpoint serves a curated seed, not the complete bank taxonomy.
+        // Do not downgrade an updated Triagem while the Caderno deploy is catching up.
+        if (fonte === null) return;
+        if (reserva && cache) {
+          set({ origem: "cache" });
+          return;
+        }
         cache = { catalogo, etag: lerEtag(resposta.headers.get("ETag")) };
-        set({ catalogo, origem: "caderno" });
+        set({ catalogo, origem: reserva ? "cache" : "caderno" });
         try {
           localStorage.setItem(CHAVE, JSON.stringify({ url: URL_CATALOGO, ...cache }));
         } catch {

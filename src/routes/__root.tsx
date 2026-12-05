@@ -14,6 +14,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Header } from "@/ui/base";
 import { TabBar } from "@/ui/TabBar";
 import { useCatalogo } from "@/store/useCatalogo";
+import { vincularDicionarios } from "@/core/dicionariosCatalogo";
 import { useStore } from "@/store/useStore";
 
 import appCss from "../styles.css?url";
@@ -130,6 +131,8 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const seguirCatalogo = useStore((s) => s.config.seguirCatalogo);
+  const catalogo = useCatalogo((s) => s.catalogo);
   const revisando = useRouterState({
     select: (state) => state.location.pathname.replace(/\/$/, "") === "/revisar",
   });
@@ -137,6 +140,11 @@ function RootComponent() {
     void useStore.persist.rehydrate();
     void useCatalogo.getState().atualizar();
   }, []);
+  useEffect(() => {
+    if (!seguirCatalogo) return;
+    const { config, setConfig } = useStore.getState();
+    setConfig(vincularDicionarios(config, catalogo));
+  }, [seguirCatalogo, catalogo]);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -41,12 +41,16 @@ rascunhos. A atualização das sugestões não reclassifica as questões salvas.
 
 ## Dicionários de áreas e assuntos
 
-Em **Configurações → Dicionário de áreas**, use **Preencher dicionários com
-exemplos** para carregar regras em ambos os dicionários. A mesma tag aponta para
-uma área (por exemplo, Cardiologia) e para um assunto (Hipertensão Arterial
-(HAS)). O botão preserva regras personalizadas e não reaplica a classificação
-a questões já carregadas. Termos específicos como “diabetes gestacional”
-têm prioridade sobre termos mais amplos.
+Em **Configurações → Dicionário de áreas**, use **Preencher e vincular ao Caderno**.
+O Triagem monta as palavras-chave a partir dos pares oficiais de área e assunto
+e inclui variações revisadas apenas quando o par existe no catálogo. Termos
+ambíguos não viram regras automáticas; as palavras-chave oficiais são buscadas
+no enunciado, não nas alternativas ou na explicação. Se houver conflito entre
+áreas, a questão conserva o aviso de revisão.
+
+Com o vínculo ativado, atualizações do catálogo renovam as regras oficiais para
+as próximas importações. Regras personalizadas e questões já carregadas não são
+reescritas. É possível pausar o vínculo sem apagar os dicionários.
 
 ## Fonte e recortes
 

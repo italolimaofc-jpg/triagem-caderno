@@ -1,5 +1,5 @@
 import { assuntosDaArea } from "../core/catalogo";
-import { EXEMPLOS_DICIONARIOS, preencherDicionariosComExemplos } from "../core/exemplosDicionarios";
+import { vincularDicionarios } from "../core/dicionariosCatalogo";
 import { useCatalogo } from "../store/useCatalogo";
 import { ListaSugestoes } from "../ui/ListaSugestoes";
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -270,19 +270,25 @@ function PaginaConfig() {
       >
         <div className="space-y-2 pb-2">
           <p className="text-sm text-zinc-400">
-            Carregue {EXEMPLOS_DICIONARIOS.length} exemplos nos dois dicionários. Suas regras
-            personalizadas e questões carregadas são preservadas; as duas regras genéricas antigas
-            de Clínica Médica dão lugar a tags mais precisas.
+            Use palavras-chave ligadas ao par oficial de área e assunto do Caderno.
+            Regras editadas manualmente e questões já carregadas são preservadas.
           </p>
           <button
             type="button"
             className={CLASSE_BOTAO}
             onClick={() => {
-              setConfig(preencherDicionariosComExemplos(config));
-              setResultadoDicionarios('Exemplos carregados nos dicionários de áreas e assuntos.');
+              if (config.seguirCatalogo) {
+                setConfig({ seguirCatalogo: false });
+                setResultadoDicionarios('Vínculo pausado. As regras atuais foram mantidas.');
+                return;
+              }
+              const regras = vincularDicionarios(config, catalogo);
+              setConfig({ ...regras, seguirCatalogo: true });
+              const total = regras.dicionarioArea.filter((m) => m.origem === 'catalogo').length;
+              setResultadoDicionarios(total + ' palavras-chave vinculadas ao catálogo.');
             }}
           >
-            Preencher dicionários com exemplos
+            {config.seguirCatalogo ? "Pausar vínculo com o Caderno" : "Preencher e vincular ao Caderno"}
           </button>
           <p role="status" className="text-sm text-zinc-400">{resultadoDicionarios}</p>
         </div>

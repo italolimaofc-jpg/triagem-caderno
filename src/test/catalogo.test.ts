@@ -40,6 +40,14 @@ describe("catálogo do Triagem", () => {
     ).toThrow();
   });
 
+  it("não troca a base completa pelo catálogo parcial de uma versão antiga do Caderno", async () => {
+    const buscar = vi.fn().mockResolvedValue(Response.json({ ...CATALOGO_INICIAL, areas: CATALOGO_INICIAL.areas.slice(0, 2) }));
+    vi.stubGlobal("fetch", buscar);
+    const { useCatalogo } = await import("../store/useCatalogo");
+    await useCatalogo.getState().atualizar();
+    expect(useCatalogo.getState()).toMatchObject({ origem: "inicial", catalogo: CATALOGO_INICIAL, falhou: false });
+  });
+
   it("revalida com ETag, conserva cache após falhas e mantém o rascunho intacto", async () => {
     const inicial = await import("../store/useCatalogo");
     const { useStore } = await import("../store/useStore");
@@ -51,8 +59,8 @@ describe("catálogo do Triagem", () => {
     };
     const buscar = vi
       .fn()
-      .mockResolvedValueOnce(Response.json(catalogoRemoto, { headers: { ETag: '"valido"' } }))
-      .mockResolvedValueOnce(new Response(null, { status: 304 }))
+      .mockResolvedValueOnce(Response.json(catalogoRemoto, { headers: { ETag: '"valido"', 'X-Catalogo-Fonte': 'banco' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { "X-Catalogo-Fonte": "banco" } }))
       .mockResolvedValueOnce(Response.json({ ...catalogoRemoto, versao: 2 }))
       .mockRejectedValueOnce(new TypeError("offline"));
     vi.stubGlobal("fetch", buscar);

@@ -53,11 +53,14 @@ export interface MapeamentoArea {
   tag: string;
   area: string;
   prioridade: PrioridadeTag;
+  origem?: 'catalogo';
 }
 
 export interface MapeamentoAssunto {
   tag: string;
   assunto: string;
+  area?: string;
+  origem?: 'catalogo';
 }
 
 /* ───────────── Questão ───────────── */
@@ -181,6 +184,7 @@ export interface Config {
   alternativasEsperadas: 4 | 5;
   dicionarioArea: MapeamentoArea[];
   dicionarioAssunto: MapeamentoAssunto[];
+  seguirCatalogo?: boolean;
   catalogoAssuntos: string[];
   /** Maior salto aceito entre questões consecutivas (3 = pode faltar até 2). */
   saltoMaximo: number;

@@ -172,7 +172,7 @@ export const useStore = create<Estado>()(
         set((s) => ({ config: { ...s.config, dicionarioArea: [...s.config.dicionarioArea, m] } })),
       atualizarMapeamentoArea: (indice, parcial) =>
         set((s) => ({
-          config: { ...s.config, dicionarioArea: trocarEm(s.config.dicionarioArea, indice, parcial) },
+          config: { ...s.config, dicionarioArea: trocarEm(s.config.dicionarioArea, indice, { ...parcial, origem: undefined }) },
         })),
       removerMapeamentoArea: (indice) =>
         set((s) => ({
@@ -190,7 +190,7 @@ export const useStore = create<Estado>()(
         set((s) => ({
           config: {
             ...s.config,
-            dicionarioAssunto: trocarEm(s.config.dicionarioAssunto, indice, parcial),
+            dicionarioAssunto: trocarEm(s.config.dicionarioAssunto, indice, { ...parcial, origem: undefined }),
           },
         })),
       removerMapeamentoAssunto: (indice) =>
