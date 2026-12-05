@@ -16,6 +16,7 @@ import {
   detectarInicioQuestao,
   ehLinhaDePares,
   extrairPares,
+  normalizar,
   reflow,
 } from '../regex';
 
@@ -77,6 +78,46 @@ interface Analise {
   anulada: boolean;
 }
 
+const RE_ALTERNATIVA_SEM_PONTUACAO = /^([A-E])[^\S\n]+(\S.*)$/u;
+
+function notaDeComentarioDoSite(texto: string): boolean {
+  // Some embedded fonts split ordinary words and numeric source IDs into fragments.
+  return /^essaquestaopossuicomentariodoprofessornosite\d*\.?$/.test(
+    normalizar(texto).replace(/\s/g, ''),
+  );
+}
+
+/**
+ * Accept the loose “A text” layout only when a block contains at least A/B/C
+ * in order. A leading article “A” alone is ordinary prose, not an option.
+ * Keep numbered or individually marked layouts on the existing parser.
+ */
+function alternativasSemPontuacao(linhas: string[]): Map<number, Alternativa> {
+  if (linhas.some((linha) => RE_ALTERNATIVA.test(linha))) return new Map();
+  let melhor = new Map<number, Alternativa>();
+  let atual = new Map<number, Alternativa>();
+  let anterior = -1;
+
+  for (const [i, linha] of linhas.entries()) {
+    if (RE_GABARITO_INLINE.test(linha) || RE_EXPLICACAO.test(linha)) break;
+    if (notaDeComentarioDoSite(linha)) continue;
+    if (anterior >= 0 && i - anterior > 14) {
+      atual = new Map();
+      anterior = -1;
+    }
+    const candidato = RE_ALTERNATIVA_SEM_PONTUACAO.exec(linha);
+    if (!candidato) continue;
+    const [, letra, texto] = candidato;
+    if (letra === 'A') atual = new Map();
+    if (letra !== LETRAS[atual.size]) continue;
+    atual.set(i, { letra, texto: texto.trim() });
+    anterior = i;
+    if (atual.size > melhor.size) melhor = atual;
+  }
+
+  return melhor.size >= 3 ? melhor : new Map();
+}
+
 function analisarLinhas(linhas: string[]): Analise {
   const enunciado: string[] = [];
   const alternativas: Alternativa[] = [];
@@ -88,7 +129,15 @@ function analisarLinhas(linhas: string[]): Analise {
   let alvo: 'alt' | 'vf' | null = null;
   let bloquearTextoSolto = false;
 
-  for (const texto of linhas) {
+  const marcadoresSoltos = alternativasSemPontuacao(linhas);
+  for (const [indice, texto] of linhas.entries()) {
+    if (marcadoresSoltos.size && notaDeComentarioDoSite(texto)) {
+      if (alternativas.length >= 3) {
+        alvo = null;
+        bloquearTextoSolto = true;
+      }
+      continue;
+    }
     if (texto === MARCADOR_DIVISOR) {
       alvo = null;
       bloquearTextoSolto =
@@ -122,10 +171,13 @@ function analisarLinhas(linhas: string[]): Analise {
       continue;
     }
 
-    // Proposições seguidas de A) pertencem ao enunciado de múltipla escolha.
+    const marcada = RE_ALTERNATIVA.exec(texto);
+    const solta = marcadoresSoltos.get(indice);
+    const letra = marcada ? (marcada[1] ?? marcada[2]).toUpperCase() : solta?.letra;
+
+    // Proposições seguidas de alternativas pertencem ao enunciado de múltipla escolha.
     if (itensVf.length > 0 && alternativas.length === 0) {
-      const inicioAlternativas = RE_ALTERNATIVA.exec(texto);
-      if (inicioAlternativas && (inicioAlternativas[1] ?? inicioAlternativas[2]).toUpperCase() === LETRAS[0]) {
+      if (letra === LETRAS[0]) {
         for (const item of itensVf) enunciado.push(`( ${item.marca || ' '} ) ${item.texto}`);
         itensVf.length = 0;
         alvo = null;
@@ -140,11 +192,9 @@ function analisarLinhas(linhas: string[]): Analise {
       continue;
     }
 
-    const a = RE_ALTERNATIVA.exec(texto);
-    if (a && itensVf.length === 0) {
-      const letra = (a[1] ?? a[2]).toUpperCase();
+    if (letra && itensVf.length === 0) {
       if (letra === LETRAS[alternativas.length]) {
-        alternativas.push({ letra, texto: a[3].trim() });
+        alternativas.push({ letra, texto: marcada?.[3].trim() ?? solta!.texto });
         estado = 'alt';
         alvo = 'alt';
         continue;
