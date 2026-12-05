@@ -31,6 +31,7 @@ export function PainelFonte({
           <h3 className="break-all font-medium">{fonte.nomeArquivo}</h3>
           <p className="text-zinc-400">
             Questão original {fonte.numeroOriginal} · {ROTULOS_METODO[fonte.metodo]}
+            {fonte.versao && ` · Versão ${fonte.versao}`}
             {paginas &&
               (paginas.inicio === paginas.fim
                 ? ` · Página ${paginas.inicio}`

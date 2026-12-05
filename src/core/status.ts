@@ -1,5 +1,5 @@
 import type { Auditoria, Aviso, Questao, TipoQuestao } from '../types';
-import { PREFIXO_CASO, RE_REF_IMAGEM } from './regex';
+import { PREFIXO_CASO, RE_ANULADA, RE_REF_IMAGEM } from "./regex";
 
 export const ROTULO_AVISO: Record<Aviso, string> = {
   SEM_GABARITO: 'Sem gabarito',
@@ -50,6 +50,10 @@ const ORDEM: Aviso[] = [
   'REF_IMAGEM',
 ];
 
+export function estaAnulada(q: Questao): boolean {
+  return q.anulada ?? (RE_ANULADA.test(q.resposta) || RE_ANULADA.test(q.enunciado));
+}
+
 export function respostaValida(q: Pick<Questao, 'tipo' | 'resposta' | 'alternativas'>): boolean {
   const r = q.resposta.trim().toUpperCase();
   switch (q.tipo) {
@@ -83,7 +87,7 @@ export function calcularAvisos(q: Questao, alternativasEsperadas = 5): Aviso[] {
     else if (alts.length < 2 || alts.length < alternativasEsperadas || alts.some((a) => !a.texto.trim())) set.add('ALTERNATIVAS_INCOMPLETAS');
   }
   if (q.tipo === 'vf' && alts.length < 2) set.add('SEM_ALTERNATIVAS');
-  if (q.tipo !== 'discursiva' && !respostaValida(q)) set.add('SEM_GABARITO');
+  if (q.tipo !== "discursiva" && !estaAnulada(q) && !respostaValida(q)) set.add("SEM_GABARITO");
   if (q.enunciado.trim().length < 15) set.add('ENUNCIADO_CURTO');
   if (!q.area.trim()) set.add('SEM_AREA');
   if (RE_REF_IMAGEM.test(textoProprioDaQuestao(q.enunciado))) set.add('REF_IMAGEM');
@@ -143,7 +147,7 @@ export function calcularAuditoria(questoes: Questao[], paginasSemTexto: number[]
     }
   }
 
-  const gabaritaveis = questoes.filter((q) => q.tipo !== 'discursiva');
+  const gabaritaveis = questoes.filter((q) => q.tipo !== "discursiva" && !estaAnulada(q));
   const comGabarito = gabaritaveis.filter((q) => respostaValida(q)).length;
   const taxa = gabaritaveis.length ? Math.round((comGabarito / gabaritaveis.length) * 100) : null;
 

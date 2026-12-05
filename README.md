@@ -50,3 +50,18 @@ confirme. O PDF e os recortes ficam no IndexedDB. O rascunho baixado inclui os
 arquivos disponíveis e pode ser reaberto em outro navegador. Questões
 discursivas com recortes ficam bloqueadas porque o importador do Caderno
 descarta imagens desse tipo.
+
+## Gabarito separado
+
+Em **Revisar**, abra **Importar gabarito separado**, selecione o lote e salve a
+versão impressa na prova. Para uma prova de versão única, use um rótulo como
+`Única`. Carregue um PDF com texto selecionável, TXT ou Markdown.
+
+Use pares numerados, como `1 - B`, `2 - V-F-V-F` ou `3 - ANULADA`. Se o
+arquivo tiver várias versões, use um cabeçalho como `Versão A` antes dos pares
+de cada versão. Quando o arquivo não identifica a versão, a confirmação na
+prévia associa o arquivo à versão selecionada.
+
+Na prévia, escolha quais conflitos aplicar e confirme o lote e a versão. A
+origem fica registrada na questão. **Desfazer última aplicação** restaura as
+respostas que ainda correspondem à aplicação, preservando as edições posteriores.

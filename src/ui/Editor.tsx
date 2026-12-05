@@ -2,9 +2,9 @@ import { useImagensRecortes } from "../hooks/use-imagens-recortes";
 import { assuntosDaArea, resolverRotulos } from "../core/catalogo";
 import { useCatalogo } from "../store/useCatalogo";
 import { ListaSugestoes } from "./ListaSugestoes";
-import { avaliarExportacao, estaAnulada, exigeFigura } from "../core/exportacao";
+import { avaliarExportacao, exigeFigura } from "../core/exportacao";
 import { useEffect, useMemo, useState } from 'react';
-import { ROTULO_AVISO, GRAVIDADE_AVISO } from '../core/status';
+import { estaAnulada, ROTULO_AVISO, GRAVIDADE_AVISO } from "../core/status";
 import { useStore } from '../store/useStore';
 import {
   DIFICULDADES,
@@ -428,6 +428,15 @@ export function Editor({ questao }: { questao: Questao }) {
           <Campo multilinha linhas={3} valor={questao.resposta} aoConfirmar={(v) => patch({ resposta: v })} />
         )}
       </div>
+
+      {questao.origemGabarito && (
+        <p className="break-words text-xs text-zinc-400">
+          Gabarito: {questao.origemGabarito.arquivo} · versão {questao.origemGabarito.versao}
+          {questao.origemGabarito.pagina
+            ? ` · página ${questao.origemGabarito.pagina}`
+            : ` · linha ${questao.origemGabarito.linha}`}
+        </p>
+      )}
 
       <div>
         <label className={CLASSE_ROTULO}>Explicação / comentário</label>

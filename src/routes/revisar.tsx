@@ -1,3 +1,4 @@
+import { PainelGabarito } from "@/ui/PainelGabarito";
 import { numerarLotes, rotuloFonte } from "@/core/fontes";
 import { PainelFonte } from "@/ui/PainelFonte";
 import { assuntosDaArea } from "@/core/catalogo";
@@ -161,6 +162,7 @@ export function Revisar({
   return (
     <div className="space-y-4 pb-24">
       <h1 className="font-serif text-4xl">Revisar</h1>
+      <PainelGabarito />
       <input
         className={CLASSE_INPUT}
         placeholder="Buscar por número, texto, área ou assunto"

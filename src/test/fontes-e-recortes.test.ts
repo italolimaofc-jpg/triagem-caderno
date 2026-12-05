@@ -99,6 +99,10 @@ describe("fonte e recortes", () => {
     const texto = serializarRascunho(lote);
     expect(lerRascunho(texto).lote).toEqual(JSON.parse(JSON.stringify(lote)));
     const antigo = JSON.parse(texto);
+    antigo.versao = 2;
+    expect(lerRascunho(JSON.stringify(antigo)).lote.questoes[0].fonte).toEqual(
+      JSON.parse(JSON.stringify(q.fonte)),
+    );
     antigo.versao = 1;
     delete antigo.recursos;
     delete antigo.lote.questoes[0].fonte;

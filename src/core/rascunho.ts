@@ -7,13 +7,14 @@ import {
   paraDataUrl,
   TIPOS_RECURSO,
 } from "../lib/arquivosLocais";
-import { TODOS_AVISOS, type Config, type Questao } from "../types";
+import { TODOS_AVISOS, type AplicacaoGabarito, type Config, type Questao } from "../types";
 
 export interface LoteTriagem {
   config: Config;
   questoes: Questao[];
   arquivoAtual: string | null;
   paginasSemTexto: number[];
+  ultimaAplicacaoGabarito?: AplicacaoGabarito;
 }
 
 const configSchema = z.object({
@@ -37,6 +38,27 @@ const configSchema = z.object({
 
 const recursoId = z.string().regex(ID_RECURSO);
 const pagina = z.number().int().positive();
+const alvoGabarito = z.object({ loteId: z.string().min(1), versao: z.string().min(1) });
+const origemGabarito = alvoGabarito.extend({
+  operacaoId: z.string().min(1),
+  arquivo: z.string(),
+  linha: pagina,
+  pagina: pagina.optional(),
+});
+const estadoResposta = z.object({ resposta: z.string(), anulada: z.boolean().optional() });
+const aplicacaoGabarito = z.object({
+  id: z.string().min(1),
+  arquivo: z.string(),
+  alvo: alvoGabarito,
+  alteracoes: z.array(
+    z.object({
+      questaoId: z.string().min(1),
+      numero: z.number().int().positive(),
+      antes: estadoResposta.extend({ origemGabarito: origemGabarito.optional() }),
+      depois: estadoResposta,
+    }),
+  ),
+});
 const questaoSchema = z.object({
   id: z.string().min(1),
   numero: z.number().int().min(1).max(9999).nullable(),
@@ -55,11 +77,13 @@ const questaoSchema = z.object({
   casoCompartilhado: z.boolean(),
   anulada: z.boolean().optional(),
   figuraIndispensavel: z.boolean().optional(),
+  origemGabarito: origemGabarito.optional(),
   fonte: z
     .object({
       loteId: z.string().min(1),
       nomeArquivo: z.string(),
       numeroOriginal: z.number().int().positive(),
+      versao: z.string().min(1).optional(),
       metodo: z.enum(["pdf", "ocr", "texto"]),
       arquivoId: recursoId.optional(),
       paginas: z
@@ -82,7 +106,7 @@ const questaoSchema = z.object({
 });
 
 const FORMATO = "triagem-caderno/rascunho";
-const VERSAO = 2;
+const VERSAO = 3;
 const recursosSchema = z.array(
   z.object({
     id: recursoId,
@@ -93,25 +117,26 @@ const recursosSchema = z.array(
 type Recursos = z.infer<typeof recursosSchema>;
 const rascunhoSchema = z.object({
   formato: z.literal(FORMATO),
-  versao: z.union([z.literal(1), z.literal(VERSAO)]),
+  versao: z.union([z.literal(1), z.literal(2), z.literal(VERSAO)]),
   recursos: recursosSchema.optional(),
   lote: z.object({
     config: configSchema,
     questoes: z.array(questaoSchema),
     arquivoAtual: z.string().nullable(),
     paginasSemTexto: z.array(z.number().int().positive()),
+    ultimaAplicacaoGabarito: aplicacaoGabarito.optional(),
   }),
 });
 
 export function serializarRascunho(
-  { config, questoes, arquivoAtual, paginasSemTexto }: LoteTriagem,
+  { config, questoes, arquivoAtual, paginasSemTexto, ultimaAplicacaoGabarito }: LoteTriagem,
   recursos: Recursos = [],
 ): string {
   return JSON.stringify(
     {
       formato: FORMATO,
       versao: VERSAO,
-      lote: { config, questoes, arquivoAtual, paginasSemTexto },
+      lote: { config, questoes, arquivoAtual, paginasSemTexto, ultimaAplicacaoGabarito },
       recursos,
     },
     null,

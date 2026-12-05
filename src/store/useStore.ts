@@ -1,3 +1,11 @@
+import {
+  aplicarVinculos,
+  correspondeAoAlvo,
+  desfazerVinculos,
+  type DecisaoGabarito,
+} from "../core/gabarito";
+import type { GabaritoLido } from "../core/lerGabarito";
+import { normalizarVersao } from "../core/fontes";
 import { ErroArquivosLocais, guardarArquivo } from "../lib/arquivosLocais";
 import { useCatalogo } from "./useCatalogo";
 import { create } from 'zustand';
@@ -18,6 +26,7 @@ import { recalcularAvisos, resolverConflitoArea } from '../core/status';
 import {
   CONFIG_PADRAO,
   TODOS_AVISOS,
+  type AlvoGabarito,
   type Aviso,
   type Config,
   type Linha,
@@ -52,6 +61,13 @@ interface Estado extends LoteTriagem {
   reabrirRascunho: (arquivo: File, confirmar: () => boolean) => Promise<void>;
   anexarRecorte: (id: string, pagina: number, blob: Blob) => Promise<void>;
   removerRecorte: (id: string, pagina: number, arquivoId: string) => void;
+  definirVersaoDoLote: (alvo: AlvoGabarito, novaVersao: string) => void;
+  aplicarGabarito: (
+    alvo: AlvoGabarito,
+    gabarito: GabaritoLido,
+    decisoes: DecisaoGabarito[],
+  ) => { aplicadas: number; desatualizadas: number };
+  desfazerGabarito: () => { restauradas: number; preservadas: number };
   aplicarEdicaoLote: (edicao: EdicaoLote, sobrescrever: boolean, ids?: Set<string>) => void;
   atualizarQuestao: (id: string, patch: Partial<Questao>) => void;
   atualizarQuestoes: (ids: string[], patch: Partial<Questao>) => void;
@@ -66,6 +82,14 @@ interface Estado extends LoteTriagem {
 /** Aplica um patch; se a área mudar numa questão em conflito, o conflito é resolvido. */
 function aplicarPatch(q: Questao, patch: Partial<Questao>, alternativasEsperadas: number): Questao {
   let novo: Questao = { ...q, ...patch };
+  if (
+    (patch.resposta !== undefined && patch.resposta !== q.resposta) ||
+    (patch.anulada !== undefined && patch.anulada !== q.anulada) ||
+    (patch.tipo !== undefined && patch.tipo !== q.tipo) ||
+    (patch.alternativas !== undefined && patch.alternativas !== q.alternativas)
+  ) {
+    novo = { ...novo, origemGabarito: undefined };
+  }
   if (patch.area !== undefined && q.avisos.includes('CONFLITO_AREA')) {
     novo = resolverConflitoArea(novo, patch.area, alternativasEsperadas);
   }
@@ -191,6 +215,7 @@ export const useStore = create<Estado>()(
           );
           set((s) => ({
             questoes: substituir ? novas : [...s.questoes, ...novas],
+            ultimaAplicacaoGabarito: substituir ? undefined : s.ultimaAplicacaoGabarito,
             config: substituir ? { ...s.config, anoPadrao: null } : s.config,
             arquivoAtual: arquivo.name,
             paginasSemTexto: semTexto,
@@ -253,6 +278,7 @@ export const useStore = create<Estado>()(
           );
           set((s) => ({
             questoes: substituir ? novas : [...s.questoes, ...novas],
+            ultimaAplicacaoGabarito: substituir ? undefined : s.ultimaAplicacaoGabarito,
             config: substituir ? { ...s.config, anoPadrao: null } : s.config,
             arquivoAtual: arquivo.name,
             paginasSemTexto: [],
@@ -298,6 +324,7 @@ export const useStore = create<Estado>()(
           if (execucao !== execucaoAtual) return;
           set({
             ...lote,
+            ultimaAplicacaoGabarito: lote.ultimaAplicacaoGabarito,
             processando: false,
             erro: null,
             erroEscaneado: false,
@@ -344,6 +371,47 @@ export const useStore = create<Estado>()(
               : q,
           ),
         })),
+
+      definirVersaoDoLote: (alvo, novaVersao) => {
+        const versao = normalizarVersao(novaVersao);
+        if (!versao || alvo.versao === versao) return;
+        set((s) => ({
+          questoes: s.questoes.map((q) =>
+            q.fonte && correspondeAoAlvo(q, alvo) ? { ...q, fonte: { ...q.fonte, versao } } : q,
+          ),
+        }));
+      },
+
+      aplicarGabarito: (alvo, gabarito, decisoes) => {
+        const estado = get();
+        if (estado.processando) return { aplicadas: 0, desatualizadas: decisoes.length };
+        const resultado = aplicarVinculos(
+          estado.questoes,
+          alvo,
+          gabarito,
+          decisoes,
+          gerarId(),
+          estado.config.alternativasEsperadas,
+        );
+        const aplicadas = resultado.aplicacao.alteracoes.length;
+        if (aplicadas) {
+          set({ questoes: resultado.questoes, ultimaAplicacaoGabarito: resultado.aplicacao });
+        }
+        return { aplicadas, desatualizadas: resultado.desatualizadas };
+      },
+
+      desfazerGabarito: () => {
+        const estado = get();
+        if (estado.processando || !estado.ultimaAplicacaoGabarito)
+          return { restauradas: 0, preservadas: 0 };
+        const { questoes, restauradas, preservadas } = desfazerVinculos(
+          estado.questoes,
+          estado.ultimaAplicacaoGabarito,
+          estado.config.alternativasEsperadas,
+        );
+        set({ questoes, ultimaAplicacaoGabarito: undefined });
+        return { restauradas, preservadas };
+      },
 
       aplicarEdicaoLote: (edicao, sobrescrever, ids) =>
         set((s) => {
@@ -394,6 +462,7 @@ export const useStore = create<Estado>()(
         set((s) => ({
           config: { ...s.config, anoPadrao: null },
           questoes: [],
+          ultimaAplicacaoGabarito: undefined,
           arquivoAtual: null,
           paginasSemTexto: [],
           erro: null,
@@ -414,6 +483,7 @@ export const useStore = create<Estado>()(
         questoes: s.questoes,
         arquivoAtual: s.arquivoAtual,
         paginasSemTexto: s.paginasSemTexto,
+        ultimaAplicacaoGabarito: s.ultimaAplicacaoGabarito,
       }),
       migrate: (persistido, versao) => {
         const e = (persistido ?? {}) as Partial<LoteTriagem>;

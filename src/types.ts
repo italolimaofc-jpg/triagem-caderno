@@ -76,6 +76,7 @@ export interface FonteQuestao {
   loteId: string;
   nomeArquivo: string;
   numeroOriginal: number;
+  versao?: string;
   metodo: "pdf" | "ocr" | "texto";
   arquivoId?: string;
   paginas?: IntervaloPaginas;
@@ -84,6 +85,36 @@ export interface FonteQuestao {
 export interface RecorteQuestao {
   arquivoId: string;
   pagina: number;
+}
+
+export interface AlvoGabarito {
+  loteId: string;
+  versao: string;
+}
+
+export interface OrigemGabarito extends AlvoGabarito {
+  operacaoId: string;
+  arquivo: string;
+  linha: number;
+  pagina?: number;
+}
+
+export interface EstadoResposta {
+  resposta: string;
+  anulada?: boolean;
+  origemGabarito?: OrigemGabarito;
+}
+
+export interface AplicacaoGabarito {
+  id: string;
+  arquivo: string;
+  alvo: AlvoGabarito;
+  alteracoes: {
+    questaoId: string;
+    numero: number;
+    antes: EstadoResposta;
+    depois: Pick<EstadoResposta, "resposta" | "anulada">;
+  }[];
 }
 
 export interface Questao {
@@ -104,6 +135,7 @@ export interface Questao {
   areasCandidatas: string[];
   casoCompartilhado: boolean;
   anulada?: boolean;
+  origemGabarito?: OrigemGabarito;
   figuraIndispensavel?: boolean;
   fonte?: FonteQuestao;
   recortes?: RecorteQuestao[];

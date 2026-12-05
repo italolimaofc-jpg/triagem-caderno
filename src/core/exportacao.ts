@@ -1,14 +1,11 @@
 import { PNG_EXPORTAVEL } from "../lib/arquivosLocais";
 import { questaoExportSchema, type Questao } from "../types";
+import { gabaritoDeOutraVersao } from "./fontes";
 import { paraExportacao } from "./montar";
-import { LETRAS, RE_ANULADA, RE_REF_IMAGEM } from "./regex";
-import { calcularAvisos, respostaValida, ROTULO_AVISO } from "./status";
+import { LETRAS, RE_REF_IMAGEM } from "./regex";
+import { calcularAvisos, estaAnulada, respostaValida, ROTULO_AVISO } from "./status";
 
 export type Prontidao = "pronta" | "revisar" | "bloqueada";
-
-export function estaAnulada(q: Questao): boolean {
-  return q.anulada ?? (RE_ANULADA.test(q.resposta) || RE_ANULADA.test(q.enunciado));
-}
 
 export function exigeFigura(q: Questao): boolean {
   return (
@@ -55,6 +52,7 @@ export function avaliarExportacao(
   const revisoes = calcularAvisos(q, alternativasEsperadas)
     .filter((aviso) => aviso !== "REF_IMAGEM")
     .map((aviso) => ROTULO_AVISO[aviso]);
+  if (gabaritoDeOutraVersao(q)) revisoes.push("A resposta veio de um gabarito de outra versão.");
   if (estaAnulada(q)) bloqueios.push("Questão anulada.");
   if (q.tipo === "discursiva" && q.recortes?.length) {
     incompatibilidades.push("O importador do Caderno não preserva anexos de discursivas.");
