@@ -1,4 +1,5 @@
 import { assuntosDaArea } from "../core/catalogo";
+import { EXEMPLOS_DICIONARIOS, preencherDicionariosComExemplos } from "../core/exemplosDicionarios";
 import { useCatalogo } from "../store/useCatalogo";
 import { ListaSugestoes } from "../ui/ListaSugestoes";
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -54,6 +55,7 @@ function PaginaConfig() {
   const aplicarEdicao = useStore((s) => s.aplicarEdicaoLote);
   const [sobrescrever, setSobrescrever] = useState(false);
   const [resultado, setResultado] = useState("");
+  const [resultadoDicionarios, setResultadoDicionarios] = useState("");
   const padroes = valoresPadrao(config);
   const totalAfetado = prepararEdicaoLote(catalogo, questoes, padroes, sobrescrever).size;
   const totalQuestoes = questoes.length;
@@ -266,6 +268,24 @@ function PaginaConfig() {
         titulo="Dicionário de áreas"
         descricao='Tag → área. Tags "específicas" sobrepõem as "normais". Se tags de áreas diferentes empatarem na mesma prioridade, a primeira da lista é aplicada e a questão recebe o aviso "Conflito de área". Use "tag*" para casar por prefixo; acentos e maiúsculas são ignorados.'
       >
+        <div className="space-y-2 pb-2">
+          <p className="text-sm text-zinc-400">
+            Carregue {EXEMPLOS_DICIONARIOS.length} exemplos nos dois dicionários. Suas regras
+            personalizadas e questões carregadas são preservadas; as duas regras genéricas antigas
+            de Clínica Médica dão lugar a tags mais precisas.
+          </p>
+          <button
+            type="button"
+            className={CLASSE_BOTAO}
+            onClick={() => {
+              setConfig(preencherDicionariosComExemplos(config));
+              setResultadoDicionarios('Exemplos carregados nos dicionários de áreas e assuntos.');
+            }}
+          >
+            Preencher dicionários com exemplos
+          </button>
+          <p role="status" className="text-sm text-zinc-400">{resultadoDicionarios}</p>
+        </div>
         <div className="space-y-2">
           {config.dicionarioArea.map((m, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_12rem_auto]">

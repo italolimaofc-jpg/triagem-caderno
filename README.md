@@ -39,6 +39,15 @@ O catálogo inicial em `src/core/catalogo-inicial.json` é uma cópia do catálo
 versionado do Caderno. A última resposta válida fica no navegador, separada dos
 rascunhos. A atualização das sugestões não reclassifica as questões salvas.
 
+## Dicionários de áreas e assuntos
+
+Em **Configurações → Dicionário de áreas**, use **Preencher dicionários com
+exemplos** para carregar regras em ambos os dicionários. A mesma tag aponta para
+uma área (por exemplo, Cardiologia) e para um assunto (Hipertensão Arterial
+(HAS)). O botão preserva regras personalizadas e não reaplica a classificação
+a questões já carregadas. Termos específicos como “diabetes gestacional”
+têm prioridade sobre termos mais amplos.
+
 ## Fonte e recortes
 
 Em **Revisar**, abra uma questão para ver seu arquivo, número original, páginas e
