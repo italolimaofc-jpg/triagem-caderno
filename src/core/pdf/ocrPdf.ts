@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs
 
 export interface ProgressoOcr {
   paginaAtual: number;
+  indicePagina: number;
   totalPaginas: number;
   progresso: number;
   status: string;
@@ -29,8 +30,8 @@ export function converterLinhasOcr(blocos: readonly BlocoOcr[] | null, escala: n
 }
 
 export async function executarOcrPdf(
-  arquivo: File,
-  opcoes: { onProgresso: (p: ProgressoOcr) => void; signal?: AbortSignal },
+  arquivo: Blob,
+  opcoes: { onProgresso: (p: ProgressoOcr) => void; signal?: AbortSignal; paginas?: number[] },
 ): Promise<PaginaLida[]> {
   const { signal, onProgresso } = opcoes;
   const erroAbort = () => new DOMException('Reconhecimento cancelado.', 'AbortError');
@@ -61,9 +62,11 @@ export async function executarOcrPdf(
   signal?.addEventListener('abort', cancelar, { once: true });
   const esperar = <T,>(promessa: Promise<T>): Promise<T> => Promise.race([promessa, abort]);
   let paginaAtual = 0;
+  let indicePagina = 0;
   let totalPaginas = 0;
   const informar = (progresso: number, status: string) => {
-    if (!signal?.aborted) onProgresso({ paginaAtual, totalPaginas, progresso, status });
+    if (!signal?.aborted)
+      onProgresso({ paginaAtual, indicePagina, totalPaginas, progresso, status });
   };
 
   try {
@@ -75,10 +78,21 @@ export async function executarOcrPdf(
     const data = new Uint8Array(await esperar(arquivo.arrayBuffer()));
     carregamento = pdfjs.getDocument({ data });
     documento = await esperar(carregamento.promise);
-    totalPaginas = documento.numPages;
+    const selecionadas = opcoes.paginas
+      ? [...new Set(opcoes.paginas)].sort((a, b) => a - b)
+      : Array.from({ length: documento.numPages }, (_, i) => i + 1);
+    if (selecionadas.some((n) => !Number.isInteger(n) || n < 1 || n > documento!.numPages)) {
+      throw new Error("A seleção contém páginas fora do PDF.");
+    }
+    totalPaginas = selecionadas.length;
+    if (!totalPaginas) return [];
     // O callback também limpa um worker que só termine de inicializar após o cancelamento.
     const criacao = tesseract.createWorker('por', undefined, {
-      logger: (p) => informar(p.progress, 'Preparando idioma português'),
+        logger: (p) =>
+          informar(
+            p.progress,
+            indicePagina ? "Reconhecendo página" : "Preparando idioma português",
+          ),
     }).then((criado) => {
       worker = criado;
       if (signal?.aborted) void terminar();
@@ -86,8 +100,9 @@ export async function executarOcrPdf(
     });
     const reconhecedor = await esperar(criacao);
     const paginas: PaginaLida[] = [];
-    for (let n = 1; n <= totalPaginas; n++) {
+    for (const n of selecionadas) {
       paginaAtual = n;
+      indicePagina++;
       informar(0, 'Reconhecendo página');
       const pagina = await esperar(documento.getPage(n));
       const canvas = document.createElement('canvas');

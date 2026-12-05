@@ -160,7 +160,7 @@ describe("Rascunho e edição de lote", () => {
     };
     const texto = serializarRascunho(lote);
     expect(lerRascunho(texto).lote).toEqual(lote);
-    expect(() => lerRascunho(texto.replace('"versao": 3', '"versao": 9'))).toThrow();
+    expect(() => lerRascunho(texto.replace('"versao": 4', '"versao": 9'))).toThrow();
     const reabrir = useStore.getState().reabrirRascunho;
     useStore.setState({ questoes: [ce] });
     const recusar = vi.fn(() => false);

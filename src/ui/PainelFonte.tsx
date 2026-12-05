@@ -7,7 +7,13 @@ import { useStore } from "../store/useStore";
 import type { FonteQuestao, Questao } from "../types";
 import { CLASSE_BOTAO, CLASSE_BOTAO_PRIMARIO, CLASSE_INPUT } from "./Editor";
 
-const ROTULOS_METODO = { pdf: "Texto do PDF", ocr: "OCR", texto: "Texto/Markdown" };
+const ROTULOS_METODO = {
+  pdf: "Texto do PDF",
+  ocr: "OCR",
+  texto: "Texto/Markdown",
+  misto: "Extração combinada",
+  markdown: "Markdown da fonte",
+};
 
 export function PainelFonte({
   questao,

@@ -398,19 +398,30 @@ export async function extrairLinhasGraficas(
 export async function lerPdf(
   arquivo: File | Blob,
   aoProgredir?: (atual: number, total: number) => void,
+  opcoes: { aceitarSemTexto?: boolean; signal?: AbortSignal } = {},
 ): Promise<ResultadoLeitura> {
   // Import dinâmico: pdf.js só roda no navegador (evita problemas de SSR).
+  opcoes.signal?.throwIfAborted();
   const pdfjs = await prepararPdf();
 
   const dados = new Uint8Array(await arquivo.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data: dados }).promise;
+  opcoes.signal?.throwIfAborted();
+  const tarefa = pdfjs.getDocument({ data: dados });
+  let destruicao: Promise<void> | undefined;
+  const destruir = () => (destruicao ??= tarefa.destroy().catch(() => {}));
+  const cancelar = () => {
+    void destruir();
+  };
+  opcoes.signal?.addEventListener("abort", cancelar, { once: true });
 
   const paginas: PaginaLida[] = [];
   const paginasSemTexto: number[] = [];
   let totalCaracteres = 0;
 
   try {
+    const doc = await tarefa.promise;
     for (let n = 1; n <= doc.numPages; n++) {
+      opcoes.signal?.throwIfAborted();
       const pagina = await doc.getPage(n);
       const vp = pagina.getViewport({ scale: 1 });
       const conteudo = await pagina.getTextContent();
@@ -441,11 +452,15 @@ export async function lerPdf(
       aoProgredir?.(n, doc.numPages);
     }
   } finally {
-    void (doc as unknown as { destroy?: () => Promise<void> }).destroy?.();
+    opcoes.signal?.removeEventListener("abort", cancelar);
+    await destruir();
   }
 
   const mediaCaracteres = paginas.length ? totalCaracteres / paginas.length : 0;
-  if (paginas.length === 0 || mediaCaracteres < MIN_CARACTERES_POR_PAGINA) {
+  if (
+    !opcoes.aceitarSemTexto &&
+    (paginas.length === 0 || mediaCaracteres < MIN_CARACTERES_POR_PAGINA)
+  ) {
     throw new PdfEscaneadoError(paginasSemTexto);
   }
 

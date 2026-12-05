@@ -30,7 +30,8 @@ export type Aviso =
   | 'GAP_NUMERACAO'
   | 'CONFLITO_AREA'
   | 'SEM_AREA'
-  | 'REF_IMAGEM';
+  | "REF_IMAGEM"
+  | "TRECHO_ILEGIVEL";
 
 export const TODOS_AVISOS: Aviso[] = [
   'CONFLITO_AREA',
@@ -41,6 +42,7 @@ export const TODOS_AVISOS: Aviso[] = [
   'ENUNCIADO_CURTO',
   'SEM_AREA',
   'REF_IMAGEM',
+  "TRECHO_ILEGIVEL",
 ];
 
 /* ───────────── Dicionários ───────────── */
@@ -77,9 +79,22 @@ export interface FonteQuestao {
   nomeArquivo: string;
   numeroOriginal: number;
   versao?: string;
-  metodo: "pdf" | "ocr" | "texto";
+  metodo: "pdf" | "ocr" | "texto" | "misto" | "markdown";
   arquivoId?: string;
   paginas?: IntervaloPaginas;
+}
+
+export interface LotePdf {
+  loteId: string;
+  arquivoId: string;
+  nomeArquivo: string;
+  totalPaginas: number;
+  paginasSuspeitas: number[];
+  paginasOcr: number[];
+  paginasMarkdown: number[];
+  numerosConhecidos: number[];
+  dadosId?: string;
+  substituirAoImportar?: boolean;
 }
 
 export interface RecorteQuestao {
@@ -136,6 +151,7 @@ export interface Questao {
   casoCompartilhado: boolean;
   anulada?: boolean;
   origemGabarito?: OrigemGabarito;
+  extracaoRevisada?: boolean;
   figuraIndispensavel?: boolean;
   fonte?: FonteQuestao;
   recortes?: RecorteQuestao[];

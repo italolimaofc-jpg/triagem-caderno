@@ -24,6 +24,8 @@ export interface OpcoesParse {
   saltoMaximo?: number;
   /** Força o número da primeira questão (padrão: detectar). */
   numeroInicial?: number | null;
+  /** Reconhece número inicial ausente quando as primeiras páginas estão ilegíveis. */
+  aceitarPrimeiroNumero?: boolean;
   /** Evita que listas numeradas dentro do enunciado virem questões. */
   protegerListas?: boolean;
 }
@@ -164,6 +166,7 @@ function analisarLinhas(linhas: string[]): Analise {
 
 function normalizarResposta(bruta: string, tipo: TipoQuestao, itensVf: ItemVf[]): string {
   const r = bruta.trim();
+  if (/^\[?\s*(?:sem gabarito|ileg[ií]vel)\s*\]?\.?$/i.test(r)) return "";
   switch (tipo) {
     case 'fechada': {
       const m = /(?<![A-Za-zÀ-ÿ])([A-Ea-e])(?![A-Za-zÀ-ÿ])/.exec(r);
@@ -354,7 +357,10 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
       if (casoPendente) {
         aceitar = n === casoPendente.de;
       } else if (ultimo === 0) {
-        aceitar = opcoes.numeroInicial != null ? n === opcoes.numeroInicial : n === 1;
+        aceitar =
+          opcoes.numeroInicial != null
+            ? n === opcoes.numeroInicial
+            : n === 1 || (opcoes.aceitarPrimeiroNumero === true && c.forte);
         if (!aceitar && primeiroRejeitado === null) primeiroRejeitado = n;
       } else {
         const delta = n - ultimo;

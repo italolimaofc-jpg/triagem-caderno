@@ -6,7 +6,7 @@ import {
 } from "../core/gabarito";
 import type { GabaritoLido } from "../core/lerGabarito";
 import { normalizarVersao } from "../core/fontes";
-import { ErroArquivosLocais, guardarArquivo } from "../lib/arquivosLocais";
+import { guardarArquivo, lerRecursos } from "../lib/arquivosLocais";
 import { useCatalogo } from "./useCatalogo";
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -20,7 +20,19 @@ import {
 } from "../core/montar";
 import { parseQuestoes } from '../core/parser/parseQuestoes';
 import { construirLinhas, linhasDeTexto } from '../core/pdf/buildLines';
-import { PdfEscaneadoError, lerPdf } from '../core/pdf/readPdf';
+import { lerPdf } from "../core/pdf/readPdf";
+import {
+  dadosIniciais,
+  extrairLotePdf,
+  integrarReprocessamento,
+  lerDadosPdf,
+  lerMarkdownPorPagina,
+  listarPdfs,
+  mesclarPaginas,
+  selecionarPaginas,
+  substituirPaginas,
+  textoDasPaginas,
+} from "../core/pdf/reprocessar";
 import { executarOcrPdf } from '../core/pdf/ocrPdf';
 import { recalcularAvisos, resolverConflitoArea } from '../core/status';
 import {
@@ -29,20 +41,29 @@ import {
   type AlvoGabarito,
   type Aviso,
   type Config,
-  type Linha,
+  type LotePdf,
   type MapeamentoArea,
   type MapeamentoAssunto,
   type Questao,
 } from '../types';
 
+type OperacaoPdf =
+  { tipo: "ocr"; paginas: number[] } | { tipo: "markdown"; paginas: number[]; texto: string };
+
 interface Estado extends LoteTriagem {
   processando: boolean;
   erro: string | null;
   erroRascunho: string | null;
-  erroEscaneado: boolean;
-  arquivoEscaneado: File | null;
-  ocrProgresso: { ativo: boolean; paginaAtual: number; totalPaginas: number; porcentagem: number } | null;
-  executarOcr: (arquivo: File) => Promise<void>;
+  ocrProgresso: {
+    paginaAtual: number;
+    indicePagina: number;
+    totalPaginas: number;
+    porcentagem: number;
+  } | null;
+  avisoPdf: string | null;
+  prepararPdf: (loteId: string) => Promise<void>;
+  reprocessarPdf: (loteId: string, operacao: OperacaoPdf) => Promise<void>;
+  prepararTrechosPdf: (loteId: string, paginas: number[]) => Promise<string>;
   cancelarOcr: () => void;
 
   setConfig: (parcial: Partial<Config>) => void;
@@ -82,14 +103,16 @@ interface Estado extends LoteTriagem {
 /** Aplica um patch; se a área mudar numa questão em conflito, o conflito é resolvido. */
 function aplicarPatch(q: Questao, patch: Partial<Questao>, alternativasEsperadas: number): Questao {
   let novo: Questao = { ...q, ...patch };
-  if (
+  const mudouResposta =
     (patch.resposta !== undefined && patch.resposta !== q.resposta) ||
     (patch.anulada !== undefined && patch.anulada !== q.anulada) ||
     (patch.tipo !== undefined && patch.tipo !== q.tipo) ||
-    (patch.alternativas !== undefined && patch.alternativas !== q.alternativas)
-  ) {
-    novo = { ...novo, origemGabarito: undefined };
-  }
+    (patch.alternativas !== undefined && patch.alternativas !== q.alternativas);
+  const mudouTexto =
+    (patch.enunciado !== undefined && patch.enunciado !== q.enunciado) ||
+    (patch.explicacao !== undefined && patch.explicacao !== q.explicacao);
+  if (mudouResposta) novo.origemGabarito = undefined;
+  if (mudouResposta || mudouTexto) novo.extracaoRevisada = true;
   if (patch.area !== undefined && q.avisos.includes('CONFLITO_AREA')) {
     novo = resolverConflitoArea(novo, patch.area, alternativasEsperadas);
   }
@@ -102,7 +125,25 @@ const trocarEm = <T,>(lista: T[], indice: number, parcial: Partial<T>): T[] =>
 // Recursos transitórios: criados apenas por ações, nunca persistidos ou durante SSR.
 let controleOcr: AbortController | null = null;
 let execucaoAtual = 0;
-let substituirEscaneado = true;
+function lotePdf(estado: LoteTriagem, loteId: string) {
+  return listarPdfs(estado.lotesPdf, estado.questoes).find((lote) => lote.loteId === loteId);
+}
+
+async function carregarPdf(lote: LotePdf, signal?: AbortSignal) {
+  const arquivos = await lerRecursos(
+    lote.dadosId ? [lote.arquivoId, lote.dadosId] : [lote.arquivoId],
+  );
+  const arquivo = arquivos.get(lote.arquivoId);
+  if (!arquivo || arquivo.type !== "application/pdf")
+    throw new Error("O PDF de origem está indisponível neste navegador.");
+  const trabalho = lote.dadosId ? arquivos.get(lote.dadosId) : undefined;
+  if (lote.dadosId && trabalho?.type !== "application/json") {
+    throw new Error("As páginas processadas deste lote estão indisponíveis.");
+  }
+  const resultado = await lerPdf(arquivo, undefined, { aceitarSemTexto: true, signal });
+  const dados = trabalho ? lerDadosPdf(await trabalho.text()) : dadosIniciais();
+  return { arquivo, nativas: resultado.paginas, suspeitas: resultado.paginasSemTexto, dados };
+}
 
 export const useStore = create<Estado>()(
   persist(
@@ -114,8 +155,7 @@ export const useStore = create<Estado>()(
       processando: false,
       erro: null,
       erroRascunho: null,
-      erroEscaneado: false,
-      arquivoEscaneado: null,
+      avisoPdf: null,
       ocrProgresso: null,
 
       setConfig: (parcial) => set((s) => {
@@ -164,71 +204,83 @@ export const useStore = create<Estado>()(
       importar: async (arquivo, substituir = true) => {
         get().cancelarOcr();
         const execucao = ++execucaoAtual;
-        set({
-          processando: true,
-          erro: null,
-          erroRascunho: null,
-          erroEscaneado: false,
-          arquivoEscaneado: null,
-        });
+        set({ processando: true, erro: null, erroRascunho: null, avisoPdf: null });
         try {
-          const extensao = arquivo.name.toLowerCase().split('.').pop() ?? '';
-          let linhas: Linha[];
-          let semTexto: number[] = [];
-
-          if (extensao === 'pdf') {
-            const leitura = await lerPdf(arquivo);
-            linhas = construirLinhas(leitura.paginas);
-            semTexto = leitura.paginasSemTexto;
-          } else if (['md', 'markdown', 'txt'].includes(extensao)) {
-            linhas = linhasDeTexto(await arquivo.text());
-          } else {
-            throw new Error('Formato não suportado. Envie um arquivo PDF, MD ou TXT.');
-          }
-
-          const { config } = get();
-          if (execucao !== execucaoAtual) return;
-          const resultado = parseQuestoes(linhas, {
-            saltoMaximo: config.saltoMaximo,
-            numeroInicial: config.numeroInicial,
-          });
-          if (resultado.questoes.length === 0) {
-            throw new Error(
-              'Nenhuma questão foi detectada. Confira se a numeração segue um padrão como "Questão 1", "1." ou "01)".',
+          const extensao = arquivo.name.toLowerCase().split(".").at(-1) ?? "";
+          let novas: Questao[];
+          let pdf: LotePdf | undefined;
+          if (extensao === "pdf") {
+            const leitura = await lerPdf(arquivo, undefined, { aceitarSemTexto: true });
+            if (execucao !== execucaoAtual) return;
+            const arquivoId = await guardarArquivo(
+              arquivo.slice(0, arquivo.size, "application/pdf"),
             );
-          }
-
-          const arquivoId =
-            extensao === "pdf"
-              ? await guardarArquivo(arquivo.slice(0, arquivo.size, "application/pdf"))
-              : undefined;
-          if (execucao !== execucaoAtual) return;
-          const novas = montarQuestoes(
-            resultado.questoes,
-            { ...config, anoPadrao: null },
-            {
+            if (execucao !== execucaoAtual) return;
+            pdf = {
               loteId: gerarId(),
-              nomeArquivo: arquivo.name,
-              metodo: arquivoId ? "pdf" : "texto",
               arquivoId,
-            },
-          );
+              nomeArquivo: arquivo.name,
+              totalPaginas: leitura.paginas.length,
+              paginasSuspeitas: leitura.paginasSemTexto,
+              paginasOcr: [],
+              paginasMarkdown: [],
+              numerosConhecidos: [],
+            };
+            const resultado = extrairLotePdf(leitura.paginas, dadosIniciais(), pdf, get().config);
+            novas = resultado.questoes;
+            pdf.numerosConhecidos = novas.map((q) => q.fonte!.numeroOriginal);
+            if (!novas.length) {
+              const pendente = { ...pdf, substituirAoImportar: substituir };
+              set((s) => ({
+                lotesPdf:
+                  substituir && !s.questoes.length ? [pendente] : [...(s.lotesPdf ?? []), pendente],
+                processando: false,
+                avisoPdf:
+                  "PDF guardado. Selecione páginas para o OCR para tentar encontrar as questões.",
+              }));
+              return;
+            }
+          } else if (["md", "markdown", "txt"].includes(extensao)) {
+            const linhas = linhasDeTexto(await arquivo.text());
+            if (execucao !== execucaoAtual) return;
+            const { config } = get();
+            const resultado = parseQuestoes(linhas, {
+              saltoMaximo: config.saltoMaximo,
+              numeroInicial: config.numeroInicial,
+            });
+            novas = montarQuestoes(
+              resultado.questoes,
+              { ...config, anoPadrao: null },
+              {
+                loteId: gerarId(),
+                nomeArquivo: arquivo.name,
+                metodo: "texto",
+              },
+            );
+            if (!novas.length)
+              throw new Error('Nenhuma questão detectada. Confira a numeração, como "Questão 1".');
+          } else {
+            throw new Error("Formato não suportado. Envie PDF, MD ou TXT.");
+          }
+          const loteAtual = pdf;
           set((s) => ({
             questoes: substituir ? novas : [...s.questoes, ...novas],
+            lotesPdf: loteAtual
+              ? [...(substituir ? [] : (s.lotesPdf ?? [])), loteAtual]
+              : substituir
+                ? undefined
+                : s.lotesPdf,
             ultimaAplicacaoGabarito: substituir ? undefined : s.ultimaAplicacaoGabarito,
             config: substituir ? { ...s.config, anoPadrao: null } : s.config,
             arquivoAtual: arquivo.name,
-            paginasSemTexto: semTexto,
+            paginasSemTexto: loteAtual?.paginasSuspeitas ?? [],
             processando: false,
           }));
         } catch (e) {
           if (execucao !== execucaoAtual) return;
-          substituirEscaneado = substituir;
           set({
             processando: false,
-            erro: e instanceof Error ? e.message : 'Erro desconhecido ao processar o arquivo.',
-            erroEscaneado: e instanceof PdfEscaneadoError,
-            arquivoEscaneado: e instanceof PdfEscaneadoError ? arquivo : null,
+            erro: e instanceof Error ? e.message : "Erro ao processar o arquivo.",
           });
         }
       },
@@ -238,66 +290,153 @@ export const useStore = create<Estado>()(
         ++execucaoAtual;
         controleOcr.abort();
         controleOcr = null;
-        set({ processando: false, ocrProgresso: null });
+        set({
+          processando: false,
+          ocrProgresso: null,
+          avisoPdf: "OCR cancelado. Você pode tentar novamente.",
+        });
       },
 
-      executarOcr: async (arquivo) => {
-        get().cancelarOcr();
+      prepararPdf: async (loteId) => {
+        if (get().processando) return;
+        const lote = lotePdf(get(), loteId);
+        if (!lote || lote.totalPaginas) return;
         const execucao = ++execucaoAtual;
-        const controle = new AbortController();
-        controleOcr = controle;
-        const substituir = substituirEscaneado;
-        set({ processando: true, erro: null, erroEscaneado: true, arquivoEscaneado: arquivo,
-          ocrProgresso: { ativo: true, paginaAtual: 0, totalPaginas: 0, porcentagem: 0 } });
+        set({ processando: true, erro: null });
         try {
-          const paginas = await executarOcrPdf(arquivo, {
-            signal: controle.signal,
-            onProgresso: (p) => {
-              if (execucao !== execucaoAtual) return;
-              set({ ocrProgresso: { ativo: true, paginaAtual: p.paginaAtual, totalPaginas: p.totalPaginas,
-                porcentagem: Math.round(Math.min(1, Math.max(0, p.progresso)) * 100) } });
-            },
-          });
+          const { nativas, suspeitas } = await carregarPdf(lote);
           if (execucao !== execucaoAtual) return;
-          const { config } = get();
-          const resultado = parseQuestoes(construirLinhas(paginas), {
-            saltoMaximo: config.saltoMaximo, numeroInicial: config.numeroInicial,
-          });
-          if (!resultado.questoes.length) throw new Error('Nenhuma questão foi reconhecida no PDF.');
-          const arquivoId = await guardarArquivo(arquivo.slice(0, arquivo.size, "application/pdf"));
-          if (execucao !== execucaoAtual) return;
-          const novas = montarQuestoes(
-            resultado.questoes,
-            { ...config, anoPadrao: null },
-            {
-              loteId: gerarId(),
-              nomeArquivo: arquivo.name,
-              metodo: "ocr",
-              arquivoId,
-            },
-          );
           set((s) => ({
-            questoes: substituir ? novas : [...s.questoes, ...novas],
-            ultimaAplicacaoGabarito: substituir ? undefined : s.ultimaAplicacaoGabarito,
-            config: substituir ? { ...s.config, anoPadrao: null } : s.config,
-            arquivoAtual: arquivo.name,
-            paginasSemTexto: [],
-            erro: null,
-            erroEscaneado: false,
-            arquivoEscaneado: null,
+            lotesPdf: [
+              ...(s.lotesPdf ?? []),
+              { ...lote, totalPaginas: nativas.length, paginasSuspeitas: suspeitas },
+            ],
+            processando: false,
           }));
         } catch (e) {
-          if (execucao !== execucaoAtual) return;
-          if (!(e instanceof DOMException && e.name === 'AbortError')) {
+          if (execucao === execucaoAtual)
             set({
-              erro:
-                e instanceof ErroArquivosLocais
-                  ? e.message
-                  : "Não foi possível reconhecer o PDF. Confira sua conexão para baixar os arquivos do OCR e tente novamente.",
-              erroEscaneado: true,
-              arquivoEscaneado: arquivo,
+              processando: false,
+              erro: e instanceof Error ? e.message : "Erro ao abrir o PDF.",
             });
+        }
+      },
+
+      prepararTrechosPdf: async (loteId, numeros) => {
+        const lote = lotePdf(get(), loteId);
+        if (!lote) throw new Error("Selecione o PDF de origem.");
+        const { nativas, dados } = await carregarPdf(lote);
+        const selecionadas = selecionarPaginas(numeros.join(","), nativas.length);
+        return textoDasPaginas(construirLinhas(mesclarPaginas(nativas, dados.ocr)), selecionadas);
+      },
+
+      reprocessarPdf: async (loteId, operacao) => {
+        if (get().processando) return;
+        const lote = lotePdf(get(), loteId);
+        if (!lote || !operacao.paginas.length) return;
+        const execucao = ++execucaoAtual;
+        const controle = new AbortController();
+        if (operacao.tipo === "ocr") controleOcr = controle;
+        let porcentagem = 0;
+        set({
+          processando: true,
+          erro: null,
+          avisoPdf: null,
+          ocrProgresso:
+            operacao.tipo === "ocr"
+              ? {
+                  paginaAtual: 0,
+                  indicePagina: 0,
+                  totalPaginas: operacao.paginas.length,
+                  porcentagem: 0,
+                }
+              : null,
+        });
+        try {
+          const { arquivo, nativas, dados } = await carregarPdf(lote, controle.signal);
+          if (execucao !== execucaoAtual) return;
+          const selecionadas = selecionarPaginas(operacao.paginas.join(","), nativas.length);
+          if (operacao.tipo === "ocr") {
+            const reconhecidas = await executarOcrPdf(arquivo, {
+              paginas: selecionadas,
+              signal: controle.signal,
+              onProgresso: (p) => {
+                if (execucao !== execucaoAtual) return;
+                if (p.indicePagina && p.totalPaginas) {
+                  const avanco =
+                    (p.indicePagina - 1 + Math.min(1, Math.max(0, p.progresso))) / p.totalPaginas;
+                  porcentagem = Math.max(porcentagem, Math.round(100 * avanco));
+                }
+                set({
+                  ocrProgresso: {
+                    paginaAtual: p.paginaAtual,
+                    indicePagina: p.indicePagina,
+                    totalPaginas: selecionadas.length,
+                    porcentagem,
+                  },
+                });
+              },
+            }).catch((erro: unknown) => {
+              if (controle.signal.aborted) throw erro;
+              throw new Error(
+                "Não foi possível reconhecer as páginas. Confira a conexão para baixar os recursos do OCR ou tente novamente.",
+              );
+            });
+            dados.ocr = substituirPaginas(
+              dados.ocr,
+              reconhecidas.filter((p) => p.itens.length > 0),
+            );
+          } else {
+            const linhas = construirLinhas(mesclarPaginas(nativas, dados.ocr));
+            const markdown = lerMarkdownPorPagina(operacao.texto, selecionadas, linhas);
+            dados.markdown = substituirPaginas(dados.markdown, markdown);
           }
+          if (execucao !== execucaoAtual) return;
+          const config = get().config;
+          const lidas = extrairLotePdf(nativas, dados, lote, config);
+          const dadosId = await guardarArquivo(
+            new Blob([JSON.stringify(dados)], { type: "application/json" }),
+          );
+          if (execucao !== execucaoAtual) return;
+          set((s) => {
+            const substituir = lote.substituirAoImportar && lidas.questoes.length > 0;
+            const resultado = integrarReprocessamento(
+              substituir ? [] : s.questoes,
+              lidas.questoes,
+              lote,
+              s.config.alternativasEsperadas,
+            );
+            const atualizado: LotePdf = {
+              ...lote,
+              dadosId,
+              totalPaginas: nativas.length,
+              paginasSuspeitas: lidas.suspeitas,
+              paginasOcr: dados.ocr.map((p) => p.numero),
+              paginasMarkdown: dados.markdown.map((p) => p.numero),
+              numerosConhecidos: resultado.numerosConhecidos,
+              substituirAoImportar: !lidas.questoes.length ? lote.substituirAoImportar : undefined,
+            };
+            const anteriores = s.lotesPdf ?? [];
+            const lotesPdf = substituir
+              ? [atualizado]
+              : anteriores.some((pdf) => pdf.loteId === loteId)
+                ? anteriores.map((pdf) => (pdf.loteId === loteId ? atualizado : pdf))
+                : [...anteriores, atualizado];
+            return {
+              questoes: resultado.questoes,
+              lotesPdf,
+              ultimaAplicacaoGabarito: substituir ? undefined : s.ultimaAplicacaoGabarito,
+              config: substituir ? { ...s.config, anoPadrao: null } : s.config,
+              arquivoAtual: lidas.questoes.length ? lote.nomeArquivo : s.arquivoAtual,
+              paginasSemTexto: lidas.questoes.length ? lidas.suspeitas : s.paginasSemTexto,
+              avisoPdf: lidas.questoes.length
+                ? `Reprocessamento concluído. ${resultado.acrescentadas} questão(ões) acrescentada(s).`
+                : "As páginas foram guardadas, mas o texto ainda não permitiu extrair questões.",
+            };
+          });
+        } catch (e) {
+          if (execucao !== execucaoAtual) return;
+          set({ erro: e instanceof Error ? e.message : "Erro ao reprocessar o PDF." });
         } finally {
           if (execucao === execucaoAtual) {
             controleOcr = null;
@@ -313,9 +452,9 @@ export const useStore = create<Estado>()(
         try {
           const { lote, recursos } = lerRascunho(await arquivo.text());
           if (execucao !== execucaoAtual) return;
-          const { questoes, arquivoAtual, arquivoEscaneado } = get();
+          const { questoes, arquivoAtual, lotesPdf } = get();
           const emAndamento =
-            questoes.length > 0 || arquivoAtual !== null || arquivoEscaneado !== null;
+            questoes.length > 0 || arquivoAtual !== null || !!lotesPdf?.length;
           if (emAndamento && !confirmar()) {
             set({ processando: false });
             return;
@@ -325,10 +464,10 @@ export const useStore = create<Estado>()(
           set({
             ...lote,
             ultimaAplicacaoGabarito: lote.ultimaAplicacaoGabarito,
+            lotesPdf: lote.lotesPdf,
+            avisoPdf: null,
             processando: false,
             erro: null,
-            erroEscaneado: false,
-            arquivoEscaneado: null,
           });
         } catch (e) {
           if (execucao !== execucaoAtual) return;
@@ -467,8 +606,8 @@ export const useStore = create<Estado>()(
           paginasSemTexto: [],
           erro: null,
           erroRascunho: null,
-          erroEscaneado: false,
-          arquivoEscaneado: null,
+          avisoPdf: null,
+          lotesPdf: undefined,
           processando: false,
           ocrProgresso: null,
         }));
@@ -484,6 +623,7 @@ export const useStore = create<Estado>()(
         arquivoAtual: s.arquivoAtual,
         paginasSemTexto: s.paginasSemTexto,
         ultimaAplicacaoGabarito: s.ultimaAplicacaoGabarito,
+        lotesPdf: s.lotesPdf,
       }),
       migrate: (persistido, versao) => {
         const e = (persistido ?? {}) as Partial<LoteTriagem>;

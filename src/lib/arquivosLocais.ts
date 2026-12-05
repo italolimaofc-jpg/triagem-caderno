@@ -1,7 +1,7 @@
 const BANCO = "triagem-caderno-arquivos";
 const ARQUIVOS = "arquivos";
 
-export const TIPOS_RECURSO = ["application/pdf", "image/png"] as const;
+export const TIPOS_RECURSO = ["application/pdf", "image/png", "application/json"] as const;
 export const ID_RECURSO = /^[a-f0-9]{64}$/;
 export const PNG_EXPORTAVEL = /^data:image\/png;base64,iVBORw0KGgo/;
 

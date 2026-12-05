@@ -65,3 +65,21 @@ prévia associa o arquivo à versão selecionada.
 Na prévia, escolha quais conflitos aplicar e confirme o lote e a versão. A
 origem fica registrada na questão. **Desfazer última aplicação** restaura as
 respostas que ainda correspondem à aplicação, preservando as edições posteriores.
+
+## OCR seletivo e Markdown
+
+Ao abrir um PDF, o Triagem extrai o texto nativo e sugere as páginas com pouco
+texto no painel **OCR seletivo do PDF**. Aceita seleções como `2, 4-6`. O OCR
+roda somente nessas páginas. Cancele ou tente de novo pelo mesmo painel, sem
+duplicar questões. O reprocessamento mantém edições e gabaritos já vinculados.
+
+Em **Organizar trechos em Markdown (opcional)**, prepare só as páginas
+selecionadas. O prompt pode ser copiado manualmente e o Markdown conferido pode
+ser colado no Triagem. Mantenha os marcadores `<!-- página N -->`, a ordem do
+texto e o número original. Use `[ILEGÍVEL]` onde não for possível ler e
+`Gabarito: [SEM GABARITO]` quando a resposta não estiver na fonte. A colagem
+aceita reorganização do texto local e não atribui novos gabaritos.
+
+O rascunho inclui as páginas processadas para continuar a revisão em outro
+navegador. O PDF e os trechos ficam no dispositivo. O OCR pode baixar seus
+recursos estáticos na primeira execução.

@@ -3,7 +3,6 @@ import { construirLinhas, linhasDeTexto, MARCADOR_DIVISOR } from '../core/pdf/bu
 import { parseQuestoes } from '../core/parser/parseQuestoes';
 import { converterLinhasOcr, executarOcrPdf } from '../core/pdf/ocrPdf';
 import { useStore } from '../store/useStore';
-import { PdfEscaneadoError } from '../core/pdf/readPdf';
 import { montarQuestoes } from '../core/montar';
 import type { ItemTexto, LinhaGrafica, PaginaLida } from '../types';
 
@@ -26,7 +25,10 @@ const mocks = vi.hoisted(() => {
     destroy,
     doc,
     lerPdf: vi.fn(),
-    guardarArquivo: vi.fn(async () => "a".repeat(64)),
+    guardarArquivo: vi.fn(async (blob: Blob) =>
+      (blob.type === "application/pdf" ? "a" : "b").repeat(64),
+    ),
+    lerRecursos: vi.fn(),
   };
 });
 vi.mock('tesseract.js', () => ({ createWorker: mocks.createWorker }));
@@ -39,6 +41,7 @@ vi.mock('../core/pdf/readPdf', async (importOriginal) => ({
 vi.mock("../lib/arquivosLocais", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/arquivosLocais")>()),
   guardarArquivo: mocks.guardarArquivo,
+  lerRecursos: mocks.lerRecursos,
 }));
 
 const item = (str: string, y: number, x = 60, w = 180): ItemTexto => ({ str, y, x, w, h: 10, pagina: 1 });
@@ -57,6 +60,16 @@ const arquivo = () => {
   Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(3) });
   return file;
 };
+async function importarPdf() {
+  const file = arquivo();
+  mocks.lerPdf.mockResolvedValue({ paginas: [pagina([], [])], paginasSemTexto: [1] });
+  mocks.lerRecursos.mockResolvedValue(new Map([["a".repeat(64), file]]));
+  await useStore.getState().importar(file, false);
+  return useStore.getState().lotesPdf![0].loteId;
+}
+const fazerOcr = (loteId: string) =>
+  useStore.getState().reprocessarPdf(loteId, { tipo: "ocr", paginas: [1] });
+
 function pendente<T>() {
   let resolver: (valor: T) => void = () => {};
   const promise = new Promise<T>((resolve) => { resolver = resolve; });
@@ -66,6 +79,7 @@ function pendente<T>() {
 beforeEach(() => {
   useStore.getState().limparTudo();
   vi.clearAllMocks();
+  mocks.doc.numPages = 1;
   mocks.createWorker.mockResolvedValue({ recognize: mocks.recognize, terminate: mocks.terminate });
   mocks.recognize.mockResolvedValue({ data: { blocks: blocos } });
 });
@@ -177,35 +191,48 @@ describe('OCR local', () => {
     await vi.waitFor(() => expect(mocks.terminate).toHaveBeenCalledOnce());
     expect(mocks.recognize).not.toHaveBeenCalled();
   });
+  it("renderiza somente as páginas selecionadas e conserva os números físicos", async () => {
+    mocks.doc.numPages = 4;
+    const progresso = vi.fn();
+    const paginas = await executarOcrPdf(arquivo(), { paginas: [4, 2, 2], onProgresso: progresso });
+    expect(mocks.doc.getPage.mock.calls).toEqual([[2], [4]]);
+    expect(paginas.map((p) => p.numero)).toEqual([2, 4]);
+    expect(progresso).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        paginaAtual: 4,
+        indicePagina: 2,
+        totalPaginas: 2,
+        progresso: 1,
+      }),
+    );
+  });
   it('um signal já cancelado não inicia workers', async () => {
     const controle = new AbortController();
     controle.abort();
     await expect(executarOcrPdf(arquivo(), { onProgresso: vi.fn(), signal: controle.signal })).rejects.toMatchObject({ name: 'AbortError' });
     expect(mocks.createWorker).not.toHaveBeenCalled();
   });
-  it("mantém questões ao cancelar e só guarda o PDF após concluir o OCR", async () => {
-    const file = arquivo();
-    mocks.lerPdf.mockRejectedValue(new PdfEscaneadoError());
-    await useStore.getState().importar(file, false);
-    expect(useStore.getState().arquivoEscaneado).toBe(file);
+  it("guarda o PDF, mas mantém as questões e não guarda OCR incompleto ao cancelar", async () => {
+    const loteId = await importarPdf();
+    expect(useStore.getState().lotesPdf?.[0].nomeArquivo).toBe("escaneado.pdf");
     const anteriores = useStore.getState().questoes;
     useStore.setState({ questoes: montarQuestoes(parseQuestoes(linhasDeTexto('Questão 1\nDescreva a conduta anterior.')).questoes, useStore.getState().config) });
     const salvas = useStore.getState().questoes;
     mocks.recognize.mockReturnValue(new Promise(() => {}));
-    const execucao = useStore.getState().executarOcr(file);
+    const execucao = fazerOcr(loteId);
     await vi.waitFor(() => expect(mocks.recognize).toHaveBeenCalledOnce());
     useStore.getState().cancelarOcr();
     await execucao;
     expect(anteriores).toHaveLength(0);
     expect(useStore.getState().questoes).toBe(salvas);
     expect(useStore.getState().erro).toBeNull();
-    expect(useStore.getState().erroEscaneado).toBe(true);
+    expect(useStore.getState().lotesPdf?.[0].paginasOcr).toEqual([]);
     expect(useStore.getState().ocrProgresso).toBeNull();
-    expect(mocks.guardarArquivo).not.toHaveBeenCalled();
-    mocks.recognize.mockResolvedValue({ data: { blocks: blocos } });
-    await useStore.getState().executarOcr(file);
-    expect(useStore.getState().questoes).toHaveLength(2);
     expect(mocks.guardarArquivo).toHaveBeenCalledOnce();
+    mocks.recognize.mockResolvedValue({ data: { blocks: blocos } });
+    await fazerOcr(loteId);
+    expect(useStore.getState().questoes).toHaveLength(2);
+    expect(mocks.guardarArquivo).toHaveBeenCalledTimes(2);
     expect(useStore.getState().questoes[1].fonte).toMatchObject({
       nomeArquivo: "escaneado.pdf",
       metodo: "ocr",
@@ -213,7 +240,7 @@ describe('OCR local', () => {
       numeroOriginal: 1,
       paginas: { inicio: 1, fim: 1 },
     });
-    expect(useStore.getState().erroEscaneado).toBe(false);
+    expect(useStore.getState().lotesPdf?.[0].paginasOcr).toEqual([1]);
     expect(useStore.getState().paginasSemTexto).toEqual([]);
     const persistido = JSON.parse(localStorage.getItem('triagem-caderno') ?? '{}') as { state: Record<string, unknown> };
     expect(persistido.state).not.toHaveProperty('arquivoEscaneado');
@@ -221,27 +248,27 @@ describe('OCR local', () => {
   });
   it('falha de rede mantém o PDF disponível para nova tentativa', async () => {
     mocks.createWorker.mockRejectedValue(new Error('Network'));
-    await useStore.getState().executarOcr(arquivo());
+    await fazerOcr(await importarPdf());
     expect(useStore.getState().erro).toContain('conexão');
-    expect(useStore.getState().arquivoEscaneado?.name).toBe('escaneado.pdf');
+    expect(useStore.getState().lotesPdf?.[0].nomeArquivo).toBe("escaneado.pdf");
     expect(useStore.getState().processando).toBe(false);
   });
   it('limparTudo cancela execução e ignora seu resultado atrasado', async () => {
     const reconhecimento = pendente<{ data: { blocks: typeof blocos } }>();
     mocks.recognize.mockReturnValue(reconhecimento.promise);
-    const execucao = useStore.getState().executarOcr(arquivo());
+    const execucao = fazerOcr(await importarPdf());
     await vi.waitFor(() => expect(mocks.recognize).toHaveBeenCalledOnce());
     useStore.getState().limparTudo();
     reconhecimento.resolver({ data: { blocks: blocos } });
     await execucao;
     expect(useStore.getState().questoes).toHaveLength(0);
-    expect(useStore.getState().arquivoEscaneado).toBeNull();
+    expect(useStore.getState().lotesPdf).toBeUndefined();
     expect(useStore.getState().erro).toBeNull();
   });
   it('importar cancela OCR anterior sem deixar resultado antigo substituir a nova importação', async () => {
     const reconhecimento = pendente<{ data: { blocks: typeof blocos } }>();
     mocks.recognize.mockReturnValue(reconhecimento.promise);
-    const execucao = useStore.getState().executarOcr(arquivo());
+    const execucao = fazerOcr(await importarPdf());
     await vi.waitFor(() => expect(mocks.recognize).toHaveBeenCalledOnce());
     const file = new File(['texto'], 'novo.txt');
     Object.defineProperty(file, 'text', { value: async () => 'Questão 1\nDescreva a nova conduta.' });

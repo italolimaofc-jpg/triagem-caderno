@@ -24,6 +24,7 @@ export const Route = createFileRoute("/exportar")({
 
 function Exportar() {
   const questoes = useStore((s) => s.questoes);
+  const lotesPdf = useStore((s) => s.lotesPdf);
   const lotes = useMemo(() => numerarLotes(questoes), [questoes]);
   const alternativasEsperadas = useStore((s) => s.config.alternativasEsperadas);
   const { carregando, imagens } = useImagensRecortes(questoes);
@@ -93,7 +94,7 @@ function Exportar() {
         </p>
         <button
           className={CLASSE_BOTAO}
-          disabled={!questoes.length || preparandoRascunho}
+          disabled={(!questoes.length && !lotesPdf?.length) || preparandoRascunho}
           onClick={() => void gerarRascunho()}
         >
           {preparandoRascunho ? "Preparando rascunho…" : "Baixar rascunho com pendências"}

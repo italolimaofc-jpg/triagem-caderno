@@ -10,6 +10,7 @@ export const ROTULO_AVISO: Record<Aviso, string> = {
   CONFLITO_AREA: 'Conflito de área',
   SEM_AREA: 'Sem área',
   REF_IMAGEM: 'Cita imagem',
+  TRECHO_ILEGIVEL: "Trecho ilegível",
 };
 
 export const DESCRICAO_AVISO: Record<Aviso, string> = {
@@ -21,6 +22,7 @@ export const DESCRICAO_AVISO: Record<Aviso, string> = {
   CONFLITO_AREA: 'Tags de áreas diferentes empataram em prioridade. Escolha a área correta.',
   SEM_AREA: 'Nenhuma área foi definida.',
   REF_IMAGEM: 'O enunciado faz referência a imagem, figura ou exame visual.',
+  TRECHO_ILEGIVEL: "Confira o trecho marcado como ilegível na fonte.",
 };
 
 export type Gravidade = 'erro' | 'atencao';
@@ -34,6 +36,7 @@ export const GRAVIDADE_AVISO: Record<Aviso, Gravidade> = {
   CONFLITO_AREA: 'atencao',
   SEM_AREA: 'atencao',
   REF_IMAGEM: 'atencao',
+  TRECHO_ILEGIVEL: "erro",
 };
 
 /** Avisos que vêm do processamento e só saem por ação do usuário. */
@@ -48,6 +51,7 @@ const ORDEM: Aviso[] = [
   'ENUNCIADO_CURTO',
   'SEM_AREA',
   'REF_IMAGEM',
+  "TRECHO_ILEGIVEL",
 ];
 
 export function estaAnulada(q: Questao): boolean {
@@ -91,6 +95,12 @@ export function calcularAvisos(q: Questao, alternativasEsperadas = 5): Aviso[] {
   if (q.enunciado.trim().length < 15) set.add('ENUNCIADO_CURTO');
   if (!q.area.trim()) set.add('SEM_AREA');
   if (RE_REF_IMAGEM.test(textoProprioDaQuestao(q.enunciado))) set.add('REF_IMAGEM');
+  if (
+    [q.enunciado, q.explicacao, ...alts.map((a) => a.texto)].some((texto) =>
+      /\[ileg[ií]vel\]/i.test(texto),
+    )
+  )
+    set.add("TRECHO_ILEGIVEL");
 
   return ORDEM.filter((a) => set.has(a));
 }

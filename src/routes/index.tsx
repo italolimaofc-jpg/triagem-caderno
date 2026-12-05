@@ -3,9 +3,8 @@ import { useRef, useState, type DragEvent } from 'react';
 import { useStore } from '../store/useStore';
 import { CLASSE_BOTAO } from '../ui/Editor';
 import { PainelAuditoria } from '../ui/PainelAuditoria';
-import { PromptIa } from '../ui/PromptIa';
+import { PainelOcr } from "../ui/PainelOcr";
 import { Button } from '../components/ui/button';
-import { Progress } from '../components/ui/progress';
 
 export const Route = createFileRoute('/')({
   head: () => ({ meta: [
@@ -31,14 +30,11 @@ function PaginaInicial() {
   const processando = useStore((s) => s.processando);
   const erro = useStore((s) => s.erro);
   const erroRascunho = useStore((s) => s.erroRascunho);
-  const erroEscaneado = useStore((s) => s.erroEscaneado);
+  const avisoPdf = useStore((s) => s.avisoPdf);
+  const lotesPdf = useStore((s) => s.lotesPdf);
   const importar = useStore((s) => s.importar);
   const reabrirRascunho = useStore((s) => s.reabrirRascunho);
   const limparTudo = useStore((s) => s.limparTudo);
-  const ocrProgresso = useStore((s) => s.ocrProgresso);
-  const arquivoEscaneado = useStore((s) => s.arquivoEscaneado);
-  const executarOcr = useStore((s) => s.executarOcr);
-  const cancelarOcr = useStore((s) => s.cancelarOcr);
 
   const enviar = (arquivos: FileList | null) => {
     const arquivo = arquivos?.[0];
@@ -147,37 +143,25 @@ function PaginaInicial() {
         )}
       </div>
 
-      {ocrProgresso?.ativo && (
-        <section className="space-y-3" aria-live="polite">
-          <Progress value={ocrProgresso.porcentagem} aria-label="Progresso do OCR" />
-          <p className="text-sm text-foreground">
-            Processando página {ocrProgresso.paginaAtual} de {ocrProgresso.totalPaginas} ({ocrProgresso.porcentagem}%)... Todo o reconhecimento é feito no seu navegador.
-          </p>
-          <Button variant="outline" onClick={cancelarOcr}>Cancelar OCR</Button>
-        </section>
+      <PainelOcr />
+      {avisoPdf && (
+        <p role="status" className="text-sm text-zinc-200">
+          {avisoPdf}
+        </p>
       )}
-
-      {(erro || erroEscaneado) && !ocrProgresso?.ativo && (
-        <div role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-4">
-          <p className="font-semibold text-red-300">
-            {erroEscaneado ? 'PDF escaneado detectado' : 'Não foi possível processar o arquivo'}
-          </p>
-          <p className="mt-1 text-sm text-zinc-200">{erro ?? 'O reconhecimento foi cancelado. Você pode tentar novamente.'}</p>
-          {erroEscaneado && (
-            <div className="mt-3 space-y-3">
-              <p className="text-sm text-muted-foreground">
-                No primeiro uso, os arquivos do OCR são baixados da internet. O PDF não é enviado a lugar nenhum.
-              </p>
-              <Button className="h-auto min-h-9 whitespace-normal text-center" disabled={processando || !arquivoEscaneado}
-                onClick={() => { if (arquivoEscaneado) void executarOcr(arquivoEscaneado); }}>
-                Iniciar Reconhecimento OCR no Navegador
-              </Button>
-            </div>
-          )}
-        </div>
+      {erro && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-500/60 bg-red-500/10 p-4 text-sm text-red-300"
+        >
+          {erro}
+        </p>
       )}
-
-      <PromptIa />
+      {!!lotesPdf?.length && !questoes.length && (
+        <Link to="/exportar" className={CLASSE_BOTAO}>
+          Baixar rascunho do PDF
+        </Link>
+      )}
 
       {questoes.length > 0 && (
         <>
