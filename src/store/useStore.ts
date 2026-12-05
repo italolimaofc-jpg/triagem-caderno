@@ -4,6 +4,7 @@ import { aplicarAssuntoPadraoEm, montarQuestoes, reclassificarAreas } from '../c
 import { parseQuestoes } from '../core/parser/parseQuestoes';
 import { construirLinhas, linhasDeTexto } from '../core/pdf/buildLines';
 import { PdfEscaneadoError, lerPdf } from '../core/pdf/readPdf';
+import { executarOcrPdf } from '../core/pdf/ocrPdf';
 import { recalcularAvisos, resolverConflitoArea } from '../core/status';
 import {
   CONFIG_PADRAO,
@@ -27,6 +28,10 @@ interface Estado extends EstadoPersistido {
   processando: boolean;
   erro: string | null;
   erroEscaneado: boolean;
+  arquivoEscaneado: File | null;
+  ocrProgresso: { ativo: boolean; paginaAtual: number; totalPaginas: number; porcentagem: number } | null;
+  executarOcr: (arquivo: File) => Promise<void>;
+  cancelarOcr: () => void;
 
   setConfig: (parcial: Partial<Config>) => void;
   restaurarConfigPadrao: () => void;
@@ -63,6 +68,11 @@ function aplicarPatch(q: Questao, patch: Partial<Questao>, alternativasEsperadas
 const trocarEm = <T,>(lista: T[], indice: number, parcial: Partial<T>): T[] =>
   lista.map((item, i) => (i === indice ? { ...item, ...parcial } : item));
 
+// Recursos transitórios: criados apenas por ações, nunca persistidos ou durante SSR.
+let controleOcr: AbortController | null = null;
+let execucaoAtual = 0;
+let substituirEscaneado = true;
+
 export const useStore = create<Estado>()(
   persist(
     (set, get) => ({
@@ -73,6 +83,8 @@ export const useStore = create<Estado>()(
       processando: false,
       erro: null,
       erroEscaneado: false,
+      arquivoEscaneado: null,
+      ocrProgresso: null,
 
       setConfig: (parcial) => set((s) => {
         const config: Config = { ...s.config, ...parcial };
@@ -118,7 +130,9 @@ export const useStore = create<Estado>()(
         })),
 
       importar: async (arquivo, substituir = true) => {
-        set({ processando: true, erro: null, erroEscaneado: false });
+        get().cancelarOcr();
+        const execucao = ++execucaoAtual;
+        set({ processando: true, erro: null, erroEscaneado: false, arquivoEscaneado: null });
         try {
           const extensao = arquivo.name.toLowerCase().split('.').pop() ?? '';
           let linhas: Linha[];
@@ -135,6 +149,7 @@ export const useStore = create<Estado>()(
           }
 
           const { config } = get();
+          if (execucao !== execucaoAtual) return;
           const resultado = parseQuestoes(linhas, {
             saltoMaximo: config.saltoMaximo,
             numeroInicial: config.numeroInicial,
@@ -153,11 +168,62 @@ export const useStore = create<Estado>()(
             processando: false,
           }));
         } catch (e) {
+          if (execucao !== execucaoAtual) return;
+          substituirEscaneado = substituir;
           set({
             processando: false,
             erro: e instanceof Error ? e.message : 'Erro desconhecido ao processar o arquivo.',
             erroEscaneado: e instanceof PdfEscaneadoError,
+            arquivoEscaneado: e instanceof PdfEscaneadoError ? arquivo : null,
           });
+        }
+      },
+
+      cancelarOcr: () => {
+        if (!controleOcr) return;
+        ++execucaoAtual;
+        controleOcr.abort();
+        controleOcr = null;
+        set({ processando: false, ocrProgresso: null });
+      },
+
+      executarOcr: async (arquivo) => {
+        get().cancelarOcr();
+        const execucao = ++execucaoAtual;
+        const controle = new AbortController();
+        controleOcr = controle;
+        const substituir = substituirEscaneado;
+        set({ processando: true, erro: null, erroEscaneado: true, arquivoEscaneado: arquivo,
+          ocrProgresso: { ativo: true, paginaAtual: 0, totalPaginas: 0, porcentagem: 0 } });
+        try {
+          const paginas = await executarOcrPdf(arquivo, {
+            signal: controle.signal,
+            onProgresso: (p) => {
+              if (execucao !== execucaoAtual) return;
+              set({ ocrProgresso: { ativo: true, paginaAtual: p.paginaAtual, totalPaginas: p.totalPaginas,
+                porcentagem: Math.round(Math.min(1, Math.max(0, p.progresso)) * 100) } });
+            },
+          });
+          if (execucao !== execucaoAtual) return;
+          const { config } = get();
+          const resultado = parseQuestoes(construirLinhas(paginas), {
+            saltoMaximo: config.saltoMaximo, numeroInicial: config.numeroInicial,
+          });
+          if (!resultado.questoes.length) throw new Error('Nenhuma questão foi reconhecida no PDF.');
+          const novas = montarQuestoes(resultado.questoes, config);
+          set((s) => ({ questoes: substituir ? novas : [...s.questoes, ...novas], arquivoAtual: arquivo.name,
+            paginasSemTexto: [], erro: null, erroEscaneado: false, arquivoEscaneado: null }));
+        } catch (e) {
+          if (execucao !== execucaoAtual) return;
+          if (!(e instanceof DOMException && e.name === 'AbortError')) {
+            set({ erro: 'Não foi possível reconhecer o PDF. Confira sua conexão para baixar os arquivos do OCR e tente novamente.',
+              erroEscaneado: true, arquivoEscaneado: arquivo });
+          }
+        } finally {
+          if (execucao === execucaoAtual) {
+            controleOcr = null;
+            set({ processando: false, ocrProgresso: null });
+          }
         }
       },
 
@@ -192,8 +258,12 @@ export const useStore = create<Estado>()(
       reaplicarDicionarioArea: () =>
         set((s) => ({ questoes: reclassificarAreas(s.questoes, s.config) })),
 
-      limparTudo: () =>
-        set({ questoes: [], arquivoAtual: null, paginasSemTexto: [], erro: null, erroEscaneado: false }),
+      limparTudo: () => {
+        get().cancelarOcr();
+        ++execucaoAtual;
+        set({ questoes: [], arquivoAtual: null, paginasSemTexto: [], erro: null, erroEscaneado: false,
+          arquivoEscaneado: null, processando: false, ocrProgresso: null });
+      },
     }),
     {
       name: 'triagem-caderno',

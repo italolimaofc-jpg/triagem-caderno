@@ -4,6 +4,8 @@ import { useStore } from '../store/useStore';
 import { CLASSE_BOTAO } from '../ui/Editor';
 import { PainelAuditoria } from '../ui/PainelAuditoria';
 import { PromptIa } from '../ui/PromptIa';
+import { Button } from '../components/ui/button';
+import { Progress } from '../components/ui/progress';
 
 export const Route = createFileRoute('/')({
   head: () => ({ meta: [
@@ -29,10 +31,14 @@ function PaginaInicial() {
   const erroEscaneado = useStore((s) => s.erroEscaneado);
   const importar = useStore((s) => s.importar);
   const limparTudo = useStore((s) => s.limparTudo);
+  const ocrProgresso = useStore((s) => s.ocrProgresso);
+  const arquivoEscaneado = useStore((s) => s.arquivoEscaneado);
+  const executarOcr = useStore((s) => s.executarOcr);
+  const cancelarOcr = useStore((s) => s.cancelarOcr);
 
   const enviar = (arquivos: FileList | null) => {
     const arquivo = arquivos?.[0];
-    if (arquivo) void importar(arquivo, true);
+    if (arquivo && !processando) void importar(arquivo, true);
   };
 
   const aoSoltar = (e: DragEvent<HTMLDivElement>) => {
@@ -65,19 +71,19 @@ function PaginaInicial() {
         }
       >
         <p className="text-lg">{processando ? 'Processando arquivo…' : 'Arraste um arquivo PDF, MD ou TXT aqui'}</p>
-        <button
+        <Button
           type="button"
           disabled={processando}
           onClick={() => inputRef.current?.click()}
-          className="rounded-md bg-red-600 px-5 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
         >
           Escolher arquivo
-        </button>
+        </Button>
         <input
           ref={inputRef}
           type="file"
           accept=".pdf,.md,.markdown,.txt"
           className="hidden"
+          disabled={processando}
           onChange={(e) => {
             enviar(e.target.files);
             e.target.value = '';
@@ -85,16 +91,32 @@ function PaginaInicial() {
         />
       </div>
 
-      {erro && (
+      {ocrProgresso?.ativo && (
+        <section className="space-y-3" aria-live="polite">
+          <Progress value={ocrProgresso.porcentagem} aria-label="Progresso do OCR" />
+          <p className="text-sm text-foreground">
+            Processando página {ocrProgresso.paginaAtual} de {ocrProgresso.totalPaginas} ({ocrProgresso.porcentagem}%)... Todo o reconhecimento é feito no seu navegador.
+          </p>
+          <Button variant="outline" onClick={cancelarOcr}>Cancelar OCR</Button>
+        </section>
+      )}
+
+      {(erro || erroEscaneado) && !ocrProgresso?.ativo && (
         <div role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-4">
           <p className="font-semibold text-red-300">
             {erroEscaneado ? 'PDF escaneado detectado' : 'Não foi possível processar o arquivo'}
           </p>
-          <p className="mt-1 text-sm text-zinc-200">{erro}</p>
+          <p className="mt-1 text-sm text-zinc-200">{erro ?? 'O reconhecimento foi cancelado. Você pode tentar novamente.'}</p>
           {erroEscaneado && (
-            <p className="mt-2 text-sm text-zinc-400">
-              Dica: converta o PDF com OCR (ou exporte-o como texto/Markdown) e envie novamente.
-            </p>
+            <div className="mt-3 space-y-3">
+              <p className="text-sm text-muted-foreground">
+                No primeiro uso, os arquivos do OCR são baixados da internet. O PDF não é enviado a lugar nenhum.
+              </p>
+              <Button className="h-auto min-h-9 whitespace-normal text-center" disabled={processando || !arquivoEscaneado}
+                onClick={() => { if (arquivoEscaneado) void executarOcr(arquivoEscaneado); }}>
+                Iniciar Reconhecimento OCR no Navegador
+              </Button>
+            </div>
           )}
         </div>
       )}
@@ -111,7 +133,7 @@ function PaginaInicial() {
             <Link to="/config" className={CLASSE_BOTAO}>
               Configurações
             </Link>
-            <button
+            <Button
               type="button"
               className={CLASSE_BOTAO}
               onClick={() => {
@@ -119,7 +141,7 @@ function PaginaInicial() {
               }}
             >
               Limpar tudo
-            </button>
+            </Button>
           </div>
         </>
       )}

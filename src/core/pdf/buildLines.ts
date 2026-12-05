@@ -1,5 +1,7 @@
 import type { BandaPagina, ItemTexto, Linha, PaginaLida } from '../../types';
 import { limparLinhaMarkdown } from '../regex';
+import { MARCADOR_DIVISOR } from '../divisores';
+export { MARCADOR_DIVISOR } from '../divisores';
 
 /** Itens/linhas com largura acima disso (da página) são tratados como bloco único. */
 const LIMITE_LARGURA = 0.65;
@@ -204,11 +206,84 @@ function linhasDaPagina(pagina: PaginaLida): Linha[] {
     for (const g of agruparPorY(direita)) emitir(g, 'central', 1);
   });
 
-  return saida;
+  return intercalarDivisores(saida, pagina, calha);
+}
+
+/** Mantém os mesmos blocos e a mesma ordem de texto; só insere barreiras. */
+function intercalarDivisores(linhas: Linha[], pagina: PaginaLida, calha: number | null): Linha[] {
+  const tracos = (pagina.linhasGraficas ?? []).filter((l) =>
+    l.orientacao === 'horizontal' && l.y1 >= pagina.altura * 0.08 && l.y1 <= pagina.altura * 0.93,
+  );
+  if (!tracos.length || !linhas.length) return linhas;
+
+  const runs: { linhas: Linha[]; marcadores: Linha[]; coluna: 0 | 1 | null }[] = [];
+  for (const linha of linhas) {
+    const anterior = runs[runs.length - 1];
+    if (anterior && anterior.coluna === linha.coluna && anterior.linhas[0].banda === linha.banda) {
+      anterior.linhas.push(linha);
+    } else runs.push({ linhas: [linha], marcadores: [], coluna: linha.coluna });
+  }
+  const area = (coluna: 0 | 1 | null) => {
+    const itens = pagina.itens.filter((it) => coluna === null || calha === null ||
+      (coluna === 0 ? it.x + it.w <= calha : it.x >= calha));
+    const min = Math.min(...itens.map((it) => it.x));
+    const max = Math.max(...itens.map((it) => it.x + it.w));
+    return { min: coluna === 1 && calha !== null ? Math.max(min, calha) : min,
+      max: coluna === 0 && calha !== null ? Math.min(max, calha) : max };
+  };
+  for (const traco of tracos) {
+    const x1 = Math.min(traco.x1, traco.x2);
+    const x2 = Math.max(traco.x1, traco.x2);
+    const colunas: (0 | 1 | null)[] = calha === null ? [null] : [0, 1];
+    let inserido = false;
+    for (const coluna of colunas) {
+      const { min, max } = area(coluna);
+      if (!(max > min) || Math.max(0, Math.min(x2, max) - Math.max(x1, min)) / (max - min) < 0.55) continue;
+      const candidatos = runs.filter((r) => r.coluna === coluna);
+      const distancia = (r: typeof runs[number]) => Math.max(
+        r.linhas[0].y - traco.y1, traco.y1 - r.linhas[r.linhas.length - 1].y, 0,
+      );
+      candidatos.sort((a, b) => distancia(a) - distancia(b));
+      const run = candidatos[0];
+      if (!run) continue;
+      // Um traço dentro de um bloco largo pertence àquele bloco, não a colunas distantes.
+      if (calha !== null && runs.some((r) => r.coluna === null && traco.y1 >= r.linhas[0].y &&
+        traco.y1 <= r.linhas[r.linhas.length - 1].y)) continue;
+      run.marcadores.push({ texto: MARCADOR_DIVISOR, pagina: pagina.numero, y: traco.y1,
+        x: Math.max(x1, min), banda: run.linhas[0].banda, coluna });
+      inserido = true;
+    }
+    if (!inserido && calha !== null) {
+      const { min, max } = area(null);
+      if (!(max > min) || Math.max(0, Math.min(x2, max) - Math.max(x1, min)) / (max - min) < 0.55) continue;
+      const candidatos = runs.filter((r) => r.coluna === null).sort((a, b) =>
+        Math.min(...a.linhas.map((l) => Math.abs(l.y - traco.y1))) -
+        Math.min(...b.linhas.map((l) => Math.abs(l.y - traco.y1))));
+      const run = candidatos[0];
+      if (run) run.marcadores.push({ texto: MARCADOR_DIVISOR, pagina: pagina.numero, y: traco.y1,
+        x: Math.max(x1, min), banda: run.linhas[0].banda, coluna: null });
+    }
+  }
+  const resultado: Linha[] = [];
+  for (const run of runs) {
+    const marcadores = run.marcadores.sort((a, b) => a.y - b.y);
+    let i = 0;
+    const emitir = (linha: Linha) => {
+      if (linha.texto !== MARCADOR_DIVISOR || resultado[resultado.length - 1]?.texto !== MARCADOR_DIVISOR) resultado.push(linha);
+    };
+    for (const linha of run.linhas) {
+      while (i < marcadores.length && marcadores[i].y <= linha.y) emitir(marcadores[i++]);
+      emitir(linha);
+    }
+    while (i < marcadores.length) emitir(marcadores[i++]);
+  }
+  return resultado;
 }
 
 export function construirLinhas(paginas: PaginaLida[]): Linha[] {
-  return paginas.flatMap((p) => linhasDaPagina(p));
+  return paginas.flatMap((p) => linhasDaPagina(p)).filter((linha, i, todas) =>
+    linha.texto !== MARCADOR_DIVISOR || todas[i - 1]?.texto !== MARCADOR_DIVISOR,
+  );
 }
 
 /** Entrada em texto/Markdown (.md, .txt): uma Linha por linha do arquivo. */

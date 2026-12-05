@@ -36,3 +36,5 @@ use the editor.
 
 - Keep shared-case markers in the regex module to avoid circular imports between assembly and warning calculation.
 - Pass configured expected alternative counts through every warning recalculation, including edits, conflict resolution and saved-state migration.
+- Keep the horizontal separator protocol in a dependency-free module; readers insert hints without changing text order and parsers never export them.
+- OCR dependencies load only inside browser actions; transient cancellation tokens invalidate stale results and OCR resources are always released.

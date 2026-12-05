@@ -1,4 +1,5 @@
 import type { Alternativa, Linha, QuestaoBruta, TipoQuestao } from '../../types';
+import { MARCADOR_DIVISOR } from '../divisores';
 import {
   LETRAS,
   RE_ALTERNATIVA,
@@ -74,8 +75,15 @@ function analisarLinhas(linhas: string[]): Analise {
   let resposta = '';
   let estado: 'enun' | 'alt' | 'expl' = 'enun';
   let alvo: 'alt' | 'vf' | null = null;
+  let bloquearTextoSolto = false;
 
   for (const texto of linhas) {
+    if (texto === MARCADOR_DIVISOR) {
+      alvo = null;
+      if (estado === 'expl') estado = 'enun';
+      bloquearTextoSolto = alternativas.length >= 2 || itensVf.length >= 2;
+      continue;
+    }
     if (estado === 'expl') {
       const g = !resposta ? RE_GABARITO_INLINE.exec(texto) : null;
       if (g) resposta = g[1].trim();
@@ -131,7 +139,7 @@ function analisarLinhas(linhas: string[]): Analise {
       alternativas[alternativas.length - 1].texto += ' ' + texto;
     } else if (estado === 'alt' && alvo === 'vf' && itensVf.length > 0) {
       itensVf[itensVf.length - 1].texto += ' ' + texto;
-    } else {
+    } else if (!bloquearTextoSolto) {
       enunciado.push(texto);
     }
   }
@@ -210,8 +218,8 @@ function montarBruta(
 /* ───────────── Auxiliares do laço principal ───────────── */
 
 function temAlternativaAAdiante(linhas: Linha[], i: number): boolean {
-  for (let j = i + 1; j < linhas.length && j <= i + 40; j++) {
-    const m = RE_ALTERNATIVA.exec(linhas[j].texto);
+  for (const linha of linhas.slice(i + 1).filter((l) => l.texto.trim() !== MARCADOR_DIVISOR).slice(0, 40)) {
+    const m = RE_ALTERNATIVA.exec(linha.texto);
     if (m && (m[1] ?? m[2]).toUpperCase() === 'A') return true;
   }
   return false;
@@ -236,7 +244,7 @@ function iniciaGabaritoGlobal(linhas: Linha[], i: number): boolean {
     .replace(/^[:\-–—\s]+/, '');
   if (resto) return ehLinhaDePares(resto) || extrairPares(resto).length >= 3;
 
-  const seguintes = linhas.slice(i + 1, i + 7).map((l) => l.texto);
+  const seguintes = linhas.slice(i + 1).filter((l) => l.texto.trim() !== MARCADOR_DIVISOR).slice(0, 6).map((l) => l.texto);
   if (seguintes.some((s) => ehLinhaDePares(s))) return true;
   return seguintes.length >= 2 && ehParUnico(seguintes[0]) && ehParUnico(seguintes[1]);
 }
@@ -269,6 +277,10 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
     const linha = linhas[i];
     const texto = linha.texto.trim();
     if (!texto) continue;
+    if (texto === MARCADOR_DIVISOR) {
+      if (atual && !casoPendente && !emGabarito) atual.linhas.push(texto);
+      continue;
+    }
 
     // 1) Seção de gabarito no fim do documento.
     if (emGabarito) {
