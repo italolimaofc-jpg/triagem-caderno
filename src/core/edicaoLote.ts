@@ -1,3 +1,4 @@
+import { resolverRotulos, type Catalogo } from "./catalogo";
 import type { Config, Questao } from "../types";
 
 export type EdicaoLote = Pick<Questao, "area" | "assunto" | "instituicao" | "ano"> &
@@ -13,6 +14,7 @@ export function valoresPadrao(config: Config): EdicaoLote {
 }
 
 export function prepararEdicaoLote(
+  catalogo: Catalogo,
   questoes: Questao[],
   edicao: EdicaoLote,
   sobrescrever: boolean,
@@ -22,8 +24,14 @@ export function prepararEdicaoLote(
   for (const q of questoes) {
     if (ids && !ids.has(q.id)) continue;
     const patch: Partial<Questao> = {};
+    const podeAlterarArea = edicao.area.trim() && (sobrescrever || !q.area.trim());
+    const valores = resolverRotulos(catalogo, {
+      ...edicao,
+      area: podeAlterarArea ? edicao.area : q.area,
+    });
     for (const campo of ["area", "assunto", "instituicao"] as const) {
-      const valor = edicao[campo].trim();
+      const valor = valores[campo].trim();
+      if (campo === "area" && !podeAlterarArea) continue;
       if (valor && valor !== q[campo] && (sobrescrever || !q[campo].trim())) patch[campo] = valor;
     }
     if (edicao.ano !== null && edicao.ano !== q.ano && (sobrescrever || q.ano === null))

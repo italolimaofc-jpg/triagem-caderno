@@ -1,3 +1,6 @@
+import { assuntosDaArea } from "../core/catalogo";
+import { useCatalogo } from "../store/useCatalogo";
+import { ListaSugestoes } from "../ui/ListaSugestoes";
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { prepararEdicaoLote, valoresPadrao } from "../core/edicaoLote";
@@ -36,6 +39,7 @@ function Secao({ titulo, descricao, children }: { titulo: string; descricao?: st
 
 function PaginaConfig() {
   const config = useStore((s) => s.config);
+  const { catalogo, origem, atualizando, falhou, atualizar } = useCatalogo();
   const setConfig = useStore((s) => s.setConfig);
   const restaurar = useStore((s) => s.restaurarConfigPadrao);
   const adicionarArea = useStore((s) => s.adicionarMapeamentoArea);
@@ -51,7 +55,7 @@ function PaginaConfig() {
   const [sobrescrever, setSobrescrever] = useState(false);
   const [resultado, setResultado] = useState("");
   const padroes = valoresPadrao(config);
-  const totalAfetado = prepararEdicaoLote(questoes, padroes, sobrescrever).size;
+  const totalAfetado = prepararEdicaoLote(catalogo, questoes, padroes, sobrescrever).size;
   const totalQuestoes = questoes.length;
 
   const [novaTag, setNovaTag] = useState('');
@@ -85,6 +89,27 @@ function PaginaConfig() {
         </Link>
       </header>
 
+      <Secao titulo="Catálogo oficial do Caderno">
+        <p role="status" className="text-sm text-zinc-400">
+          {atualizando
+            ? "Atualizando catálogo…"
+            : origem === "inicial"
+              ? "Usando o catálogo inicial incluído no Triagem."
+              : origem === "cache" || falhou
+                ? "Usando o último catálogo válido."
+                : "Catálogo atualizado com o Caderno."}
+          {falhou && " Não foi possível consultar o Caderno."}
+        </p>
+        <button
+          type="button"
+          className={CLASSE_BOTAO}
+          disabled={atualizando}
+          onClick={() => void atualizar()}
+        >
+          Atualizar catálogo
+        </button>
+      </Secao>
+
       <Secao
         titulo="Valores padrão"
         descricao="Use estes valores ao editar o lote. O ano padrão só é aplicado por ação explícita neste lote."
@@ -96,9 +121,14 @@ function PaginaConfig() {
             </label>
             <input
               id="area-padrao"
+              list="sugestoes-area-padrao"
               className={CLASSE_INPUT}
               value={config.areaPadrao}
               onChange={(e) => setConfig({ areaPadrao: e.target.value })}
+            />
+            <ListaSugestoes
+              id="sugestoes-area-padrao"
+              valores={catalogo.areas.map((item) => item.nome)}
             />
           </div>
           <div>
@@ -107,9 +137,14 @@ function PaginaConfig() {
             </label>
             <input
               id="assunto-padrao"
+              list="sugestoes-assunto-padrao"
               className={CLASSE_INPUT}
               value={config.assuntoPadrao}
               onChange={(e) => setConfig({ assuntoPadrao: e.target.value })}
+            />
+            <ListaSugestoes
+              id="sugestoes-assunto-padrao"
+              valores={assuntosDaArea(catalogo, config.areaPadrao)?.map((item) => item.nome) ?? []}
             />
           </div>
           <div>
@@ -118,9 +153,14 @@ function PaginaConfig() {
             </label>
             <input
               id="instituicao-padrao"
+              list="sugestoes-instituicao-padrao"
               className={CLASSE_INPUT}
               value={config.instituicaoPadrao}
               onChange={(e) => setConfig({ instituicaoPadrao: e.target.value })}
+            />
+            <ListaSugestoes
+              id="sugestoes-instituicao-padrao"
+              valores={catalogo.instituicoes.map((item) => item.nome)}
             />
           </div>
           <div>
@@ -349,7 +389,10 @@ function PaginaConfig() {
         </div>
       </Secao>
 
-      <Secao titulo="Catálogo de assuntos" descricao="Um assunto por linha. Alimenta o autocomplete do editor.">
+      <Secao
+        titulo="Assuntos locais"
+        descricao="Um assunto por linha. O editor sugere esta lista para áreas fora do catálogo oficial."
+      >
         <textarea
           className={CLASSE_INPUT}
           rows={6}

@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { Header } from "@/ui/base";
 import { TabBar } from "@/ui/TabBar";
+import { useCatalogo } from "@/store/useCatalogo";
 import { useStore } from "@/store/useStore";
 
 import appCss from "../styles.css?url";
@@ -130,6 +131,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   useEffect(() => {
     void useStore.persist.rehydrate();
+    void useCatalogo.getState().atualizar();
   }, []);
 
   return (

@@ -1,3 +1,6 @@
+import { assuntosDaArea } from "@/core/catalogo";
+import { useCatalogo } from "@/store/useCatalogo";
+import { ListaSugestoes } from "@/ui/ListaSugestoes";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { prepararEdicaoLote, valoresPadrao } from "@/core/edicaoLote";
@@ -25,6 +28,7 @@ export const Route = createFileRoute("/revisar")({
 function Revisar() {
   const questoes = useStore((s) => s.questoes);
   const config = useStore((s) => s.config);
+  const catalogo = useCatalogo((s) => s.catalogo);
   const aplicarEdicao = useStore((s) => s.aplicarEdicaoLote);
   const removerQuestoes = useStore((s) => s.removerQuestoes);
   const [busca, setBusca] = useState("");
@@ -48,6 +52,12 @@ function Revisar() {
     dificuldade: "" as Dificuldade,
     tipo: "" as "" | TipoQuestao,
     ...campos,
+  };
+  const sugestoes = {
+    area: catalogo.areas.map((item) => item.nome),
+    assunto: assuntosDaArea(catalogo, lote.area)?.map((item) => item.nome) ?? [],
+    instituicao: catalogo.instituicoes.map((item) => item.nome),
+    ano: [],
   };
   const ano = lote.ano.trim() ? Number(lote.ano) : null;
   const anoInvalido = ano !== null && (!Number.isInteger(ano) || ano < 1990 || ano > 2026);
@@ -76,8 +86,9 @@ function Revisar() {
     });
   const todas = lista.length > 0 && lista.every((q) => sel.has(q.id));
   const ids = questoes.filter((q) => sel.has(q.id)).map((q) => q.id);
-  const totalLote = prepararEdicaoLote(questoes, metadados, sobrescrever).size;
+  const totalLote = prepararEdicaoLote(catalogo, questoes, metadados, sobrescrever).size;
   const totalSelecionadas = prepararEdicaoLote(
+    catalogo,
     questoes,
     edicaoSelecionadas,
     sobrescrever,
@@ -135,10 +146,14 @@ function Revisar() {
               {rotulo}
               <input
                 className={CLASSE_INPUT}
+                list={campo === "ano" ? undefined : `lote-${campo}`}
                 inputMode={campo === "ano" ? "numeric" : undefined}
                 value={lote[campo]}
                 onChange={(e) => setCampos({ ...campos, [campo]: e.target.value })}
               />
+              {campo !== "ano" && (
+                <ListaSugestoes id={`lote-${campo}`} valores={sugestoes[campo]} />
+              )}
             </label>
           ))}
         </div>

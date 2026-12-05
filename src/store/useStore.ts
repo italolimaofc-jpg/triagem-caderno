@@ -1,3 +1,4 @@
+import { useCatalogo } from "./useCatalogo";
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { prepararEdicaoLote, type EdicaoLote } from "../core/edicaoLote";
@@ -277,7 +278,8 @@ export const useStore = create<Estado>()(
 
       aplicarEdicaoLote: (edicao, sobrescrever, ids) =>
         set((s) => {
-          const alteracoes = prepararEdicaoLote(s.questoes, edicao, sobrescrever, ids);
+          const { catalogo } = useCatalogo.getState();
+          const alteracoes = prepararEdicaoLote(catalogo, s.questoes, edicao, sobrescrever, ids);
           return {
             questoes: s.questoes.map((q) => {
               const patch = alteracoes.get(q.id);

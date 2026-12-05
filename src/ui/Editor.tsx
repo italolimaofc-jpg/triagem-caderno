@@ -1,3 +1,6 @@
+import { assuntosDaArea, resolverRotulos } from "../core/catalogo";
+import { useCatalogo } from "../store/useCatalogo";
+import { ListaSugestoes } from "./ListaSugestoes";
 import { avaliarExportacao, estaAnulada, exigeFigura } from "../core/exportacao";
 import { useEffect, useMemo, useState } from 'react';
 import { ROTULO_AVISO, GRAVIDADE_AVISO } from '../core/status';
@@ -72,8 +75,10 @@ export function AlertaConflitoArea({ questao }: { questao: Questao }) {
 /* ───────────── Campo com confirmação ao sair (evita gravar a cada tecla) ───────────── */
 
 interface CampoProps {
+  id?: string;
   valor: string;
   aoConfirmar: (valor: string) => void;
+  normalizarValor?: (valor: string) => string;
   multilinha?: boolean;
   linhas?: number;
   lista?: string;
@@ -81,12 +86,25 @@ interface CampoProps {
   tipo?: 'text' | 'number';
 }
 
-function Campo({ valor, aoConfirmar, multilinha, linhas = 4, lista, placeholder, tipo = 'text' }: CampoProps) {
+function Campo({
+  id,
+  valor,
+  aoConfirmar,
+  normalizarValor,
+  multilinha,
+  linhas = 4,
+  lista,
+  placeholder,
+  tipo = "text",
+}: CampoProps) {
   const [local, setLocal] = useState(valor);
   useEffect(() => setLocal(valor), [valor]);
 
   const confirmar = () => {
-    if (local !== valor) aoConfirmar(local);
+    if (local === valor) return;
+    const normalizado = normalizarValor?.(local) ?? local;
+    setLocal(normalizado);
+    if (normalizado !== valor) aoConfirmar(normalizado);
   };
 
   if (multilinha) {
@@ -104,6 +122,7 @@ function Campo({ valor, aoConfirmar, multilinha, linhas = 4, lista, placeholder,
   return (
     <input
       className={CLASSE_INPUT}
+      id={id}
       type={tipo}
       list={lista}
       value={local}
@@ -121,21 +140,40 @@ export function Editor({ questao }: { questao: Questao }) {
   const alternativasEsperadas = useStore((s) => s.config.alternativasEsperadas);
   const avaliacao = avaliarExportacao(questao, alternativasEsperadas);
   const dicionarioArea = useStore((s) => s.config.dicionarioArea);
-  const catalogo = useStore((s) => s.config.catalogoAssuntos);
+  const catalogo = useCatalogo((s) => s.catalogo);
+  const catalogoLocal = useStore((s) => s.config.catalogoAssuntos);
   const dicionarioAssunto = useStore((s) => s.config.dicionarioAssunto);
 
   const areasConhecidas = useMemo(
-    () => [...new Set(dicionarioArea.map((m) => m.area).filter(Boolean))],
-    [dicionarioArea],
+    () => [
+      ...new Set([
+        ...catalogo.areas.map((area) => area.nome),
+        ...dicionarioArea.map((m) => m.area).filter(Boolean),
+      ]),
+    ],
+    [catalogo, dicionarioArea],
   );
-  const assuntosConhecidos = useMemo(
-    () => [...new Set([...catalogo, ...dicionarioAssunto.map((m) => m.assunto)].filter(Boolean))],
-    [catalogo, dicionarioAssunto],
+  const assuntosLocais = useMemo(
+    () => [
+      ...new Set([...catalogoLocal, ...dicionarioAssunto.map((m) => m.assunto)].filter(Boolean)),
+    ],
+    [catalogoLocal, dicionarioAssunto],
   );
-
+  const assuntosConhecidos =
+    assuntosDaArea(catalogo, questao.area)?.map((item) => item.nome) ?? assuntosLocais;
   const idAreas = `areas-${questao.id}`;
   const idAssuntos = `assuntos-${questao.id}`;
+  const idInstituicoes = `instituicoes-${questao.id}`;
   const patch = (p: Partial<Questao>) => atualizar(questao.id, p);
+  const normalizarRotulo = (campo: "area" | "assunto" | "instituicao", valor: string) => {
+    const resolvido = resolverRotulos(catalogo, {
+      area: questao.area,
+      assunto: questao.assunto,
+      instituicao: questao.instituicao,
+      [campo]: valor,
+    });
+    return resolvido[campo];
+  };
 
   const mudarTipo = (tipo: TipoQuestao) => {
     const semAlternativas = tipo === 'certo_errado' || tipo === 'discursiva';
@@ -238,26 +276,46 @@ export function Editor({ questao }: { questao: Questao }) {
           </select>
         </div>
         <div>
-          <label className={CLASSE_ROTULO}>Área</label>
-          <Campo valor={questao.area} lista={idAreas} aoConfirmar={(v) => patch({ area: v })} />
-          <datalist id={idAreas}>
-            {areasConhecidas.map((a) => (
-              <option key={a} value={a} />
-            ))}
-          </datalist>
+          <label htmlFor={`campo-${idAreas}`} className={CLASSE_ROTULO}>
+            Área
+          </label>
+          <Campo
+            id={`campo-${idAreas}`}
+            valor={questao.area}
+            lista={idAreas}
+            normalizarValor={(v) => normalizarRotulo("area", v)}
+            aoConfirmar={(v) => patch({ area: v })}
+          />
+          <ListaSugestoes id={idAreas} valores={areasConhecidas} />
         </div>
         <div>
-          <label className={CLASSE_ROTULO}>Assunto</label>
-          <Campo valor={questao.assunto} lista={idAssuntos} aoConfirmar={(v) => patch({ assunto: v })} />
-          <datalist id={idAssuntos}>
-            {assuntosConhecidos.map((a) => (
-              <option key={a} value={a} />
-            ))}
-          </datalist>
+          <label htmlFor={`campo-${idAssuntos}`} className={CLASSE_ROTULO}>
+            Assunto
+          </label>
+          <Campo
+            id={`campo-${idAssuntos}`}
+            valor={questao.assunto}
+            lista={idAssuntos}
+            normalizarValor={(v) => normalizarRotulo("assunto", v)}
+            aoConfirmar={(v) => patch({ assunto: v })}
+          />
+          <ListaSugestoes id={idAssuntos} valores={assuntosConhecidos} />
         </div>
         <div>
-          <label className={CLASSE_ROTULO}>Instituição</label>
-          <Campo valor={questao.instituicao} aoConfirmar={(v) => patch({ instituicao: v })} />
+          <label htmlFor={`campo-${idInstituicoes}`} className={CLASSE_ROTULO}>
+            Instituição
+          </label>
+          <Campo
+            id={`campo-${idInstituicoes}`}
+            valor={questao.instituicao}
+            lista={idInstituicoes}
+            normalizarValor={(v) => normalizarRotulo("instituicao", v)}
+            aoConfirmar={(v) => patch({ instituicao: v })}
+          />
+          <ListaSugestoes
+            id={idInstituicoes}
+            valores={catalogo.instituicoes.map((item) => item.nome)}
+          />
         </div>
         <div>
           <label className={CLASSE_ROTULO}>Ano</label>

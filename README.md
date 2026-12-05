@@ -24,3 +24,17 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Catálogo oficial do Caderno
+
+O Triagem consulta `/api/catalogo` no Caderno ao abrir. Em **Config**, o botão
+**Atualizar catálogo** repete a consulta. Use `VITE_CADERNO_CATALOGO_URL` para
+apontar para outro servidor durante o desenvolvimento.
+
+```sh
+VITE_CADERNO_CATALOGO_URL=http://localhost:3001/api/catalogo npm run dev
+```
+
+O catálogo inicial em `src/core/catalogo-inicial.json` é uma cópia do catálogo
+versionado do Caderno. A última resposta válida fica no navegador, separada dos
+rascunhos. A atualização das sugestões não reclassifica as questões salvas.
