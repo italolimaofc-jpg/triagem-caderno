@@ -3,6 +3,7 @@ import { MARCADOR_DIVISOR } from '../divisores';
 import {
   LETRAS,
   RE_ALTERNATIVA,
+  RE_ANULADA,
   RE_CABECALHO_GABARITO,
   RE_CASO_COMPARTILHADO,
   RE_EXPLICACAO,
@@ -65,6 +66,7 @@ interface Analise {
   itensVf: ItemVf[];
   resposta: string;
   explicacao: string[];
+  anulada: boolean;
 }
 
 function analisarLinhas(linhas: string[]): Analise {
@@ -73,6 +75,7 @@ function analisarLinhas(linhas: string[]): Analise {
   const itensVf: ItemVf[] = [];
   const explicacao: string[] = [];
   let resposta = '';
+  let anulada = false;
   let estado: 'enun' | 'alt' | 'expl' = 'enun';
   let alvo: 'alt' | 'vf' | null = null;
   let bloquearTextoSolto = false;
@@ -83,6 +86,11 @@ function analisarLinhas(linhas: string[]): Analise {
       bloquearTextoSolto =
         bloquearTextoSolto || estado === 'expl' || alternativas.length >= 2 || itensVf.length >= 2;
       if (estado === 'expl') estado = 'enun';
+      continue;
+    }
+    if (RE_ANULADA.test(texto)) {
+      anulada = true;
+      alvo = null;
       continue;
     }
     if (estado === 'expl') {
@@ -145,7 +153,7 @@ function analisarLinhas(linhas: string[]): Analise {
     }
   }
 
-  return { enunciado, alternativas, itensVf, resposta, explicacao };
+  return { enunciado, alternativas, itensVf, resposta, explicacao, anulada };
 }
 
 function normalizarResposta(bruta: string, tipo: TipoQuestao, itensVf: ItemVf[]): string {
@@ -187,7 +195,9 @@ function montarBruta(
 ): QuestaoBruta {
   const a = analisarLinhas(bloco.linhas);
   const enunciadoTexto = reflow(a.enunciado);
-  const respostaBruta = (a.resposta || gabaritoGlobal[bloco.numero] || '').trim();
+  const respostaGlobal = gabaritoGlobal[bloco.numero] ?? "";
+  const respostaBruta = (a.resposta || respostaGlobal).trim();
+  const anulada = a.anulada || RE_ANULADA.test(a.resposta) || RE_ANULADA.test(respostaGlobal);
 
   let tipo: TipoQuestao;
   if (a.alternativas.length >= 2) tipo = 'fechada';
@@ -209,7 +219,8 @@ function montarBruta(
     tipo,
     enunciado: enunciadoTexto,
     alternativas,
-    resposta: normalizarResposta(respostaBruta, tipo, a.itensVf),
+    resposta: anulada ? "" : normalizarResposta(respostaBruta, tipo, a.itensVf),
+    anulada,
     explicacao: reflow(a.explicacao),
     casoCompartilhado: caso ? caso.texto : null,
     gapAntes: bloco.gapAntes,

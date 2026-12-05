@@ -1,0 +1,89 @@
+import { questaoExportSchema, type Questao } from "../types";
+import { paraExportacao } from "./montar";
+import { LETRAS, RE_ANULADA, RE_REF_IMAGEM } from "./regex";
+import { calcularAvisos, respostaValida, ROTULO_AVISO } from "./status";
+
+export type Prontidao = "pronta" | "revisar" | "bloqueada";
+
+export function estaAnulada(q: Questao): boolean {
+  return q.anulada ?? (RE_ANULADA.test(q.resposta) || RE_ANULADA.test(q.enunciado));
+}
+
+export function exigeFigura(q: Questao): boolean {
+  return (
+    q.figuraIndispensavel ??
+    (q.avisos.includes("REF_IMAGEM") ||
+      [q.enunciado, ...q.alternativas.map((a) => a.texto)].some((texto) =>
+        RE_REF_IMAGEM.test(texto),
+      ))
+  );
+}
+
+export function avaliarExportacao(q: Questao, alternativasEsperadas: number) {
+  const questao = paraExportacao(q);
+  const leitura = questaoExportSchema.safeParse(questao);
+  const incompatibilidades = leitura.success
+    ? []
+    : leitura.error.issues.map(
+        ({ path }) => `Campo inválido no JSON do Caderno (${path.join(".")}).`,
+      );
+
+  if (!questao.enunciado.trim()) incompatibilidades.push("O Caderno exige um enunciado.");
+  if (q.tipo === "vf" && (![4, 5].includes(q.alternativas.length) || !respostaValida(q))) {
+    incompatibilidades.push(
+      "O Caderno exige 4 ou 5 afirmações de V/F com uma marca para cada uma.",
+    );
+  }
+  if (q.tipo === "fechada" && questao.resposta && !respostaValida(q)) {
+    incompatibilidades.push("O gabarito não corresponde a uma alternativa.");
+  }
+
+  const bloqueios: string[] = [];
+  const revisoes = calcularAvisos(q, alternativasEsperadas)
+    .filter((aviso) => aviso !== "REF_IMAGEM")
+    .map((aviso) => ROTULO_AVISO[aviso]);
+  if (estaAnulada(q)) bloqueios.push("Questão anulada.");
+  if (exigeFigura(q)) bloqueios.push("Figura indispensável sem anexo no JSON do Caderno.");
+  if (q.tipo === "discursiva" && !q.resposta.trim()) revisoes.push("Sem espelho da discursiva.");
+  if (q.tipo === "fechada") {
+    const letras = q.alternativas.map((a) => a.letra.trim().toUpperCase());
+    if (
+      new Set(letras).size !== letras.length ||
+      letras.some((letra) => !LETRAS.some((permitida) => permitida === letra))
+    ) {
+      revisoes.push("As alternativas precisam de letras distintas de A a E.");
+    }
+  }
+  if (q.alternativas.some((a) => !a.texto.trim())) revisoes.push("Há alternativa sem texto.");
+  if ((q.tipo === "certo_errado" || q.tipo === "discursiva") && q.alternativas.length) {
+    revisoes.push("O tipo da questão não usa alternativas.");
+  }
+
+  const compatibilidade = {
+    compativel: incompatibilidades.length === 0,
+    motivos: incompatibilidades,
+  };
+  const prontidao: Prontidao = bloqueios.length
+    ? "bloqueada"
+    : revisoes.length
+      ? "revisar"
+      : "pronta";
+  const status: Prontidao = compatibilidade.compativel ? prontidao : "bloqueada";
+  return {
+    questao,
+    compatibilidade,
+    prontidao,
+    status,
+    motivos: [...new Set([...incompatibilidades, ...bloqueios, ...revisoes])],
+  };
+}
+
+export function prepararExportacao(questoes: Questao[], alternativasEsperadas: number) {
+  const avaliacoes = questoes.map((q) => avaliarExportacao(q, alternativasEsperadas));
+  const contagem: Record<Prontidao, number> = { pronta: 0, revisar: 0, bloqueada: 0 };
+  for (const { status } of avaliacoes) contagem[status]++;
+  const prontas = avaliacoes
+    .filter(({ status }) => status === "pronta")
+    .map(({ questao }) => questao);
+  return { avaliacoes, contagem, json: JSON.stringify(prontas, null, 2) };
+}

@@ -82,6 +82,8 @@ export interface Questao {
   avisos: Aviso[];
   areasCandidatas: string[];
   casoCompartilhado: boolean;
+  anulada?: boolean;
+  figuraIndispensavel?: boolean;
 }
 
 /** Saída bruta do parser, antes de área/assunto/banca/avisos. */
@@ -94,6 +96,7 @@ export interface QuestaoBruta {
   explicacao: string;
   casoCompartilhado: string | null;
   gapAntes: boolean;
+  anulada?: boolean;
 }
 
 /* ───────────── Configuração ───────────── */
@@ -241,6 +244,7 @@ export const questaoExportSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('discursiva'),
     alternativas: z.array(alternativaSchema).length(0),
     resposta: z.string(),
+    resposta_modelo: z.string().optional(),
   }),
 ]);
 

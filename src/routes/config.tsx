@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
+import { prepararEdicaoLote, valoresPadrao } from "../core/edicaoLote";
 import { useStore } from '../store/useStore';
 import type { PrioridadeTag } from '../types';
 import { CLASSE_BOTAO, CLASSE_BOTAO_PRIMARIO, CLASSE_INPUT, CLASSE_ROTULO } from '../ui/Editor';
@@ -45,7 +46,13 @@ function PaginaConfig() {
   const removerAssunto = useStore((s) => s.removerMapeamentoAssunto);
   const reaplicarAreas = useStore((s) => s.reaplicarDicionarioArea);
   const aplicarAssuntoPadrao = useStore((s) => s.aplicarAssuntoPadrao);
-  const totalQuestoes = useStore((s) => s.questoes.length);
+  const questoes = useStore((s) => s.questoes);
+  const aplicarEdicao = useStore((s) => s.aplicarEdicaoLote);
+  const [sobrescrever, setSobrescrever] = useState(false);
+  const [resultado, setResultado] = useState("");
+  const padroes = valoresPadrao(config);
+  const totalAfetado = prepararEdicaoLote(questoes, padroes, sobrescrever).size;
+  const totalQuestoes = questoes.length;
 
   const [novaTag, setNovaTag] = useState('');
   const [novaArea, setNovaArea] = useState('');
@@ -53,7 +60,7 @@ function PaginaConfig() {
   const [novaTagAssunto, setNovaTagAssunto] = useState('');
   const [novoAssunto, setNovoAssunto] = useState('');
   const [catalogoTexto, setCatalogoTexto] = useState(config.catalogoAssuntos.join('\n'));
-  const [anoTexto, setAnoTexto] = useState(config.anoPadrao === null ? '' : String(config.anoPadrao));
+  const [anoTexto, setAnoTexto] = useState<string | null>(null);
 
   const adicionarMapeamentoArea = () => {
     if (!novaTag.trim() || !novaArea.trim()) return;
@@ -78,27 +85,39 @@ function PaginaConfig() {
         </Link>
       </header>
 
-      <Secao titulo="Valores padrão" descricao="Usados quando nenhuma tag do dicionário for encontrada.">
+      <Secao
+        titulo="Valores padrão"
+        descricao="Use estes valores ao editar o lote. O ano padrão só é aplicado por ação explícita neste lote."
+      >
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <label className={CLASSE_ROTULO}>Área padrão</label>
+            <label htmlFor="area-padrao" className={CLASSE_ROTULO}>
+              Área padrão
+            </label>
             <input
+              id="area-padrao"
               className={CLASSE_INPUT}
               value={config.areaPadrao}
               onChange={(e) => setConfig({ areaPadrao: e.target.value })}
             />
           </div>
           <div>
-            <label className={CLASSE_ROTULO}>Assunto padrão</label>
+            <label htmlFor="assunto-padrao" className={CLASSE_ROTULO}>
+              Assunto padrão
+            </label>
             <input
+              id="assunto-padrao"
               className={CLASSE_INPUT}
               value={config.assuntoPadrao}
               onChange={(e) => setConfig({ assuntoPadrao: e.target.value })}
             />
           </div>
           <div>
-            <label className={CLASSE_ROTULO}>Instituição padrão</label>
+            <label htmlFor="instituicao-padrao" className={CLASSE_ROTULO}>
+              Instituição padrão
+            </label>
             <input
+              id="instituicao-padrao"
               className={CLASSE_INPUT}
               value={config.instituicaoPadrao}
               onChange={(e) => setConfig({ instituicaoPadrao: e.target.value })}
@@ -113,7 +132,7 @@ function PaginaConfig() {
               max={2026}
               inputMode="numeric"
               className={CLASSE_INPUT}
-              value={anoTexto}
+              value={anoTexto ?? config.anoPadrao ?? ""}
               onChange={(e) => {
                 setAnoTexto(e.target.value);
                 const n = Number(e.target.value);
@@ -134,6 +153,33 @@ function PaginaConfig() {
             </select>
           </div>
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={sobrescrever}
+            onChange={(e) => setSobrescrever(e.target.checked)}
+          />
+          Sobrescrever campos já preenchidos
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={CLASSE_BOTAO}
+            disabled={!totalAfetado}
+            onClick={() => {
+              aplicarEdicao(padroes, sobrescrever);
+              setResultado(`${totalAfetado} questão(ões) atualizada(s).`);
+            }}
+          >
+            Aplicar a este lote ({totalAfetado})
+          </button>
+          <Link to="/revisar" className={CLASSE_BOTAO}>
+            Escolher questões para aplicar
+          </Link>
+        </div>
+        <p role="status" className="text-sm text-zinc-400">
+          {resultado}
+        </p>
         <button
           type="button"
           className={CLASSE_BOTAO}

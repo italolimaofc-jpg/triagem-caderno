@@ -1,3 +1,4 @@
+import { avaliarExportacao, estaAnulada, exigeFigura } from "../core/exportacao";
 import { useEffect, useMemo, useState } from 'react';
 import { ROTULO_AVISO, GRAVIDADE_AVISO } from '../core/status';
 import { useStore } from '../store/useStore';
@@ -117,6 +118,8 @@ function Campo({ valor, aoConfirmar, multilinha, linhas = 4, lista, placeholder,
 
 export function Editor({ questao }: { questao: Questao }) {
   const atualizar = useStore((s) => s.atualizarQuestao);
+  const alternativasEsperadas = useStore((s) => s.config.alternativasEsperadas);
+  const avaliacao = avaliarExportacao(questao, alternativasEsperadas);
   const dicionarioArea = useStore((s) => s.config.dicionarioArea);
   const catalogo = useStore((s) => s.config.catalogoAssuntos);
   const dicionarioAssunto = useStore((s) => s.config.dicionarioAssunto);
@@ -190,6 +193,32 @@ export function Editor({ questao }: { questao: Questao }) {
           ))}
         </div>
       </header>
+
+      {avaliacao.motivos.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-400">
+          {avaliacao.motivos.map((motivo) => (
+            <li key={motivo}>{motivo}</li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={estaAnulada(questao)}
+            onChange={(e) => patch({ anulada: e.target.checked })}
+          />
+          Questão anulada
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={exigeFigura(questao)}
+            onChange={(e) => patch({ figuraIndispensavel: e.target.checked })}
+          />
+          Figura indispensável
+        </label>
+      </div>
 
       <AlertaConflitoArea questao={questao} />
 

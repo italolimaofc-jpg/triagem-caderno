@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useStore } from "@/store/useStore";
-import { paraExportacao } from "@/core/montar";
-import { questaoExportSchema } from "@/types";
+import { prepararExportacao } from "@/core/exportacao";
+import { serializarRascunho } from "@/core/rascunho";
 import { baixarJson, copiarTexto } from "@/lib/arquivo";
 import { CLASSE_BOTAO, CLASSE_BOTAO_PRIMARIO } from "@/ui/Editor";
 
@@ -22,28 +22,86 @@ export const Route = createFileRoute("/exportar")({
 
 function Exportar() {
   const questoes = useStore((s) => s.questoes);
-  const arr = useMemo(() => questoes.map(paraExportacao), [questoes]);
-  const erros = useMemo(
-    () => arr.flatMap((q, i) => { const r = questaoExportSchema.safeParse(q); return r.success ? [] : [{ i, msg: r.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ") }]; }),
-    [arr],
+  const alternativasEsperadas = useStore((s) => s.config.alternativasEsperadas);
+  const { avaliacoes, contagem, json } = useMemo(
+    () => prepararExportacao(questoes, alternativasEsperadas),
+    [questoes, alternativasEsperadas],
   );
-  const json = useMemo(() => JSON.stringify(arr, null, 2), [arr]);
-  const bloqueado = erros.length > 0 || arr.length === 0;
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="min-w-0 space-y-4 pb-24">
       <h1 className="font-serif text-4xl">Exportar</h1>
-      <p className="text-sm text-zinc-400">{arr.length} questões · {erros.length} com erro de validação</p>
-      {erros.length > 0 && (
-        <ul className="space-y-1 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
-          {erros.slice(0, 20).map((e) => <li key={e.i}>Questão #{e.i + 1}: {e.msg}</li>)}
-        </ul>
+      <p className="text-sm text-zinc-400">
+        {contagem.pronta} prontas · {contagem.revisar} para revisar · {contagem.bloqueada}{" "}
+        bloqueadas
+      </p>
+
+      <section className="space-y-3">
+        <h2 className="font-serif text-xl">JSON do Caderno</h2>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className={CLASSE_BOTAO_PRIMARIO}
+            disabled={!contagem.pronta}
+            onClick={() => baixarJson(json)}
+          >
+            Exportar só as prontas
+          </button>
+          <button
+            className={CLASSE_BOTAO}
+            disabled={!contagem.pronta}
+            onClick={() => void copiarTexto(json)}
+          >
+            Copiar JSON do Caderno
+          </button>
+        </div>
+        {contagem.pronta > 0 && (
+          <pre className="max-h-[60vh] overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs">
+            {json}
+          </pre>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-serif text-xl">Rascunho do Triagem</h2>
+        <p className="text-sm text-zinc-400">
+          Guarda o lote inteiro para continuar a revisão na aba Enviar.
+        </p>
+        <button
+          className={CLASSE_BOTAO}
+          disabled={!questoes.length}
+          onClick={() =>
+            baixarJson(serializarRascunho(useStore.getState()), "rascunho-triagem-caderno")
+          }
+        >
+          Baixar rascunho com pendências
+        </button>
+      </section>
+
+      {contagem.revisar + contagem.bloqueada > 0 && (
+        <section className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3">
+          <h2 className="font-serif text-xl">Pendências</h2>
+          <ul className="space-y-2 text-sm">
+            {avaliacoes.map(
+              ({ status, motivos }, i) =>
+                status !== "pronta" && (
+                  <li key={questoes[i].id}>
+                    <strong>Questão {questoes[i].numero ?? `sem número (posição ${i + 1})`}</strong>
+                    {" · "}
+                    {status === "bloqueada" ? "Bloqueada" : "Revisar"}
+                    <ul className="list-disc pl-5">
+                      {motivos.map((motivo) => (
+                        <li key={motivo}>{motivo}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ),
+            )}
+          </ul>
+          <Link to="/revisar" className={CLASSE_BOTAO}>
+            Revisar lote
+          </Link>
+        </section>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button className={CLASSE_BOTAO_PRIMARIO} disabled={bloqueado} onClick={() => baixarJson(json)}>Baixar JSON</button>
-        <button className={CLASSE_BOTAO} disabled={bloqueado} onClick={() => void copiarTexto(json)}>Copiar JSON</button>
-      </div>
-      <pre className="max-h-[60vh] overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs">{json}</pre>
     </div>
   );
 }

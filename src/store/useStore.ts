@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { prepararEdicaoLote, type EdicaoLote } from "../core/edicaoLote";
+import { lerRascunho, type LoteTriagem } from "../core/rascunho";
 import { aplicarAssuntoPadraoEm, montarQuestoes, reclassificarAreas } from '../core/montar';
 import { parseQuestoes } from '../core/parser/parseQuestoes';
 import { construirLinhas, linhasDeTexto } from '../core/pdf/buildLines';
@@ -17,16 +19,10 @@ import {
   type Questao,
 } from '../types';
 
-interface EstadoPersistido {
-  config: Config;
-  questoes: Questao[];
-  arquivoAtual: string | null;
-  paginasSemTexto: number[];
-}
-
-interface Estado extends EstadoPersistido {
+interface Estado extends LoteTriagem {
   processando: boolean;
   erro: string | null;
+  erroRascunho: string | null;
   erroEscaneado: boolean;
   arquivoEscaneado: File | null;
   ocrProgresso: { ativo: boolean; paginaAtual: number; totalPaginas: number; porcentagem: number } | null;
@@ -46,6 +42,8 @@ interface Estado extends EstadoPersistido {
 
   importar: (arquivo: File, substituir?: boolean) => Promise<void>;
 
+  reabrirRascunho: (arquivo: File, confirmar: () => boolean) => Promise<void>;
+  aplicarEdicaoLote: (edicao: EdicaoLote, sobrescrever: boolean, ids?: Set<string>) => void;
   atualizarQuestao: (id: string, patch: Partial<Questao>) => void;
   atualizarQuestoes: (ids: string[], patch: Partial<Questao>) => void;
   removerQuestoes: (ids: string[]) => void;
@@ -82,6 +80,7 @@ export const useStore = create<Estado>()(
       paginasSemTexto: [],
       processando: false,
       erro: null,
+      erroRascunho: null,
       erroEscaneado: false,
       arquivoEscaneado: null,
       ocrProgresso: null,
@@ -132,7 +131,13 @@ export const useStore = create<Estado>()(
       importar: async (arquivo, substituir = true) => {
         get().cancelarOcr();
         const execucao = ++execucaoAtual;
-        set({ processando: true, erro: null, erroEscaneado: false, arquivoEscaneado: null });
+        set({
+          processando: true,
+          erro: null,
+          erroRascunho: null,
+          erroEscaneado: false,
+          arquivoEscaneado: null,
+        });
         try {
           const extensao = arquivo.name.toLowerCase().split('.').pop() ?? '';
           let linhas: Linha[];
@@ -160,9 +165,10 @@ export const useStore = create<Estado>()(
             );
           }
 
-          const novas = montarQuestoes(resultado.questoes, config);
+          const novas = montarQuestoes(resultado.questoes, { ...config, anoPadrao: null });
           set((s) => ({
             questoes: substituir ? novas : [...s.questoes, ...novas],
+            config: substituir ? { ...s.config, anoPadrao: null } : s.config,
             arquivoAtual: arquivo.name,
             paginasSemTexto: semTexto,
             processando: false,
@@ -210,9 +216,16 @@ export const useStore = create<Estado>()(
             saltoMaximo: config.saltoMaximo, numeroInicial: config.numeroInicial,
           });
           if (!resultado.questoes.length) throw new Error('Nenhuma questão foi reconhecida no PDF.');
-          const novas = montarQuestoes(resultado.questoes, config);
-          set((s) => ({ questoes: substituir ? novas : [...s.questoes, ...novas], arquivoAtual: arquivo.name,
-            paginasSemTexto: [], erro: null, erroEscaneado: false, arquivoEscaneado: null }));
+          const novas = montarQuestoes(resultado.questoes, { ...config, anoPadrao: null });
+          set((s) => ({
+            questoes: substituir ? novas : [...s.questoes, ...novas],
+            config: substituir ? { ...s.config, anoPadrao: null } : s.config,
+            arquivoAtual: arquivo.name,
+            paginasSemTexto: [],
+            erro: null,
+            erroEscaneado: false,
+            arquivoEscaneado: null,
+          }));
         } catch (e) {
           if (execucao !== execucaoAtual) return;
           if (!(e instanceof DOMException && e.name === 'AbortError')) {
@@ -226,6 +239,52 @@ export const useStore = create<Estado>()(
           }
         }
       },
+
+      reabrirRascunho: async (arquivo, confirmar) => {
+        if (get().processando) return;
+        const execucao = ++execucaoAtual;
+        set({ processando: true, erroRascunho: null });
+        try {
+          const lote = lerRascunho(await arquivo.text());
+          if (execucao !== execucaoAtual) return;
+          const { questoes, arquivoAtual, arquivoEscaneado } = get();
+          const emAndamento =
+            questoes.length > 0 || arquivoAtual !== null || arquivoEscaneado !== null;
+          if (emAndamento && !confirmar()) {
+            set({ processando: false });
+            return;
+          }
+          set({
+            ...lote,
+            processando: false,
+            erro: null,
+            erroEscaneado: false,
+            arquivoEscaneado: null,
+          });
+        } catch (e) {
+          if (execucao !== execucaoAtual) return;
+          set({
+            processando: false,
+            erroRascunho:
+              e instanceof SyntaxError
+                ? "Arquivo JSON inválido."
+                : e instanceof Error
+                  ? e.message
+                  : "Não foi possível abrir o rascunho.",
+          });
+        }
+      },
+
+      aplicarEdicaoLote: (edicao, sobrescrever, ids) =>
+        set((s) => {
+          const alteracoes = prepararEdicaoLote(s.questoes, edicao, sobrescrever, ids);
+          return {
+            questoes: s.questoes.map((q) => {
+              const patch = alteracoes.get(q.id);
+              return patch ? aplicarPatch(q, patch, s.config.alternativasEsperadas) : q;
+            }),
+          };
+        }),
 
       atualizarQuestao: (id, patch) =>
         set((s) => ({ questoes: s.questoes.map((q) => (q.id === id ? aplicarPatch(q, patch, s.config.alternativasEsperadas) : q)) })),
@@ -261,22 +320,32 @@ export const useStore = create<Estado>()(
       limparTudo: () => {
         get().cancelarOcr();
         ++execucaoAtual;
-        set({ questoes: [], arquivoAtual: null, paginasSemTexto: [], erro: null, erroEscaneado: false,
-          arquivoEscaneado: null, processando: false, ocrProgresso: null });
+        set((s) => ({
+          config: { ...s.config, anoPadrao: null },
+          questoes: [],
+          arquivoAtual: null,
+          paginasSemTexto: [],
+          erro: null,
+          erroRascunho: null,
+          erroEscaneado: false,
+          arquivoEscaneado: null,
+          processando: false,
+          ocrProgresso: null,
+        }));
       },
     }),
     {
       name: 'triagem-caderno',
       version: 3,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s): EstadoPersistido => ({
+      partialize: (s): LoteTriagem => ({
         config: s.config,
         questoes: s.questoes,
         arquivoAtual: s.arquivoAtual,
         paginasSemTexto: s.paginasSemTexto,
       }),
       migrate: (persistido, versao) => {
-        const e = (persistido ?? {}) as Partial<EstadoPersistido>;
+        const e = (persistido ?? {}) as Partial<LoteTriagem>;
         if (versao < 2) {
           const cfg = (e.config ?? {}) as Partial<Config>;
           const dicionarioArea = (cfg.dicionarioArea ?? CONFIG_PADRAO.dicionarioArea).map((m) => ({
@@ -296,10 +365,10 @@ export const useStore = create<Estado>()(
           const esperadas = e.config?.alternativasEsperadas ?? CONFIG_PADRAO.alternativasEsperadas;
           e.questoes = (e.questoes ?? []).map((q) => recalcularAvisos(q, esperadas));
         }
-        return e as EstadoPersistido;
+        return e as LoteTriagem;
       },
       merge: (persistido, atual) => {
-        const p = (persistido ?? {}) as Partial<EstadoPersistido>;
+        const p = (persistido ?? {}) as Partial<LoteTriagem>;
         return { ...atual, ...p, config: { ...atual.config, ...(p.config ?? {}) } };
       },
     },

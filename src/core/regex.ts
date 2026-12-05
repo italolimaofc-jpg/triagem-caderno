@@ -80,8 +80,10 @@ export const RE_EXPLICACAO =
 
 export const RE_CABECALHO_GABARITO = /^\s*(?:gabaritos?|respostas?|chave\s+de\s+corre[çc][ãa]o)\b/i;
 
+export const RE_ANULADA = /^\s*(?:\[\s*)?(?:quest[ãa]o\s+)?anulad[ao](?:\s*\])?[.!]?\s*$/i;
+
 const FONTE_PAR =
-  '(?<!\\d)(\\d{1,3})\\s*[-–—:.)=]?\\s*([A-Ea-e]|certo|errado)(?![A-Za-z0-9])';
+  "(?<!\\d)(\\d{1,3})\\s*[-–—:.)=]?\\s*([A-Ea-e]|certo|errado|anulad[ao])(?![A-Za-z0-9])";
 export const criarRePar = (): RegExp => new RegExp(FONTE_PAR, 'gi');
 
 export function extrairPares(texto: string): Array<[number, string]> {

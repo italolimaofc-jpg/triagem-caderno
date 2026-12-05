@@ -119,6 +119,7 @@ export function montarQuestoes(brutas: QuestaoBruta[], config: Config): Questao[
       avisos,
       areasCandidatas: area.candidatas,
       casoCompartilhado: b.casoCompartilhado !== null,
+      anulada: b.anulada || undefined,
     };
     return recalcularAvisos(q, config.alternativasEsperadas);
   });
@@ -161,19 +162,26 @@ export function paraExportacao(q: Questao): QuestaoExport {
     enunciado: q.enunciado,
     explicacao: q.explicacao,
   };
+  const resposta = q.resposta.trim().toUpperCase();
   switch (q.tipo) {
     case 'fechada':
-      return { ...base, tipo: 'fechada', alternativas: q.alternativas, resposta: q.resposta };
+      return { ...base, tipo: "fechada", alternativas: q.alternativas, resposta };
     case 'vf':
-      return { ...base, tipo: 'vf', alternativas: q.alternativas, resposta: q.resposta };
+      return { ...base, tipo: "vf", alternativas: q.alternativas, resposta };
     case 'certo_errado':
       return {
         ...base,
         tipo: 'certo_errado',
         alternativas: [],
-        resposta: q.resposta === 'C' || q.resposta === 'E' ? q.resposta : '',
+        resposta: resposta === "C" || resposta === "E" ? resposta : "",
       };
     case 'discursiva':
-      return { ...base, tipo: 'discursiva', alternativas: [], resposta: q.resposta };
+      return {
+        ...base,
+        tipo: "discursiva",
+        alternativas: [],
+        resposta: q.resposta,
+        resposta_modelo: q.resposta.trim() || undefined,
+      };
   }
 }

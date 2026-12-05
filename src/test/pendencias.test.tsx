@@ -65,10 +65,10 @@ describe('Melhorias do pacote Claude', () => {
     render(<Pagina />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar questão 1' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Tipo de questão em lote' }), { target: { value: 'fechada' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar às selecionadas' }));
+    expect(screen.getByRole("button", { name: "Aplicar às selecionadas (0)" })).toBeDisabled();
     expect(useStore.getState().questoes[0]?.resposta).toBe('B');
     fireEvent.change(screen.getByRole('combobox', { name: 'Tipo de questão em lote' }), { target: { value: 'discursiva' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar às selecionadas' }));
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar às selecionadas (1)" }));
     expect(useStore.getState().questoes[0]?.tipo).toBe('discursiva');
     expect(useStore.getState().questoes[0]?.alternativas).toEqual([]);
     expect(useStore.getState().questoes[0]?.resposta).toBe('');

@@ -21,6 +21,7 @@ export const Route = createFileRoute('/')({
 
 function PaginaInicial() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const rascunhoRef = useRef<HTMLInputElement>(null);
   const [arrastando, setArrastando] = useState(false);
 
   const questoes = useStore((s) => s.questoes);
@@ -28,8 +29,10 @@ function PaginaInicial() {
   const paginasSemTexto = useStore((s) => s.paginasSemTexto);
   const processando = useStore((s) => s.processando);
   const erro = useStore((s) => s.erro);
+  const erroRascunho = useStore((s) => s.erroRascunho);
   const erroEscaneado = useStore((s) => s.erroEscaneado);
   const importar = useStore((s) => s.importar);
+  const reabrirRascunho = useStore((s) => s.reabrirRascunho);
   const limparTudo = useStore((s) => s.limparTudo);
   const ocrProgresso = useStore((s) => s.ocrProgresso);
   const arquivoEscaneado = useStore((s) => s.arquivoEscaneado);
@@ -38,7 +41,14 @@ function PaginaInicial() {
 
   const enviar = (arquivos: FileList | null) => {
     const arquivo = arquivos?.[0];
-    if (arquivo && !processando) void importar(arquivo, true);
+    if (!arquivo || processando) return;
+    if (arquivo.name.toLowerCase().endsWith(".json")) {
+      void reabrirRascunho(arquivo, () =>
+        window.confirm("Substituir as questões e configurações do lote atual pelo rascunho?"),
+      );
+    } else {
+      void importar(arquivo, true);
+    }
   };
 
   const aoSoltar = (e: DragEvent<HTMLDivElement>) => {
@@ -89,6 +99,33 @@ function PaginaInicial() {
             e.target.value = '';
           }}
         />
+      </div>
+
+      <div>
+        <Button
+          variant="outline"
+          disabled={processando}
+          onClick={() => rascunhoRef.current?.click()}
+        >
+          Reabrir rascunho do Triagem
+        </Button>
+        <input
+          ref={rascunhoRef}
+          type="file"
+          accept=".json"
+          aria-label="Arquivo de rascunho do Triagem"
+          hidden
+          disabled={processando}
+          onChange={(e) => {
+            enviar(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        {erroRascunho && (
+          <p role="alert" className="mt-2 text-sm text-red-300">
+            {erroRascunho}
+          </p>
+        )}
       </div>
 
       {ocrProgresso?.ativo && (
