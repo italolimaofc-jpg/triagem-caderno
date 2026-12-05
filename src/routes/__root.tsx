@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -129,6 +130,9 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const revisando = useRouterState({
+    select: (state) => state.location.pathname.replace(/\/$/, "") === "/revisar",
+  });
   useEffect(() => {
     void useStore.persist.rehydrate();
     void useCatalogo.getState().atualizar();
@@ -138,7 +142,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Header />
-      <main className="mx-auto max-w-[720px] px-4 pb-36 pt-6">
+      <main className={`mx-auto px-4 pb-36 pt-6 ${revisando ? "max-w-7xl" : "max-w-[720px]"}`}>
         <Outlet />
       </main>
       <TabBar />

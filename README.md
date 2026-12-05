@@ -38,3 +38,15 @@ VITE_CADERNO_CATALOGO_URL=http://localhost:3001/api/catalogo npm run dev
 O catálogo inicial em `src/core/catalogo-inicial.json` é uma cópia do catálogo
 versionado do Caderno. A última resposta válida fica no navegador, separada dos
 rascunhos. A atualização das sugestões não reclassifica as questões salvas.
+
+## Fonte e recortes
+
+Em **Revisar**, abra uma questão para ver seu arquivo, número original, páginas e
+modo de extração. Em **Avisos** e **Exportar**, use **Abrir fonte** para ir à página
+da pendência. No celular, os painéis ficam nas abas **Questão** e **Fonte**.
+
+Para anexar uma figura ou tabela, marque a região da página, gere a prévia e
+confirme. O PDF e os recortes ficam no IndexedDB. O rascunho baixado inclui os
+arquivos disponíveis e pode ser reaberto em outro navegador. Questões
+discursivas com recortes ficam bloqueadas porque o importador do Caderno
+descarta imagens desse tipo.

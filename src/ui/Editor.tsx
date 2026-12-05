@@ -1,3 +1,4 @@
+import { useImagensRecortes } from "../hooks/use-imagens-recortes";
 import { assuntosDaArea, resolverRotulos } from "../core/catalogo";
 import { useCatalogo } from "../store/useCatalogo";
 import { ListaSugestoes } from "./ListaSugestoes";
@@ -138,7 +139,8 @@ function Campo({
 export function Editor({ questao }: { questao: Questao }) {
   const atualizar = useStore((s) => s.atualizarQuestao);
   const alternativasEsperadas = useStore((s) => s.config.alternativasEsperadas);
-  const avaliacao = avaliarExportacao(questao, alternativasEsperadas);
+  const { imagens, carregando } = useImagensRecortes([questao]);
+  const avaliacao = avaliarExportacao(questao, alternativasEsperadas, imagens);
   const dicionarioArea = useStore((s) => s.config.dicionarioArea);
   const catalogo = useCatalogo((s) => s.catalogo);
   const catalogoLocal = useStore((s) => s.config.catalogoAssuntos);
@@ -232,7 +234,7 @@ export function Editor({ questao }: { questao: Questao }) {
         </div>
       </header>
 
-      {avaliacao.motivos.length > 0 && (
+      {!carregando && avaliacao.motivos.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-400">
           {avaliacao.motivos.map((motivo) => (
             <li key={motivo}>{motivo}</li>

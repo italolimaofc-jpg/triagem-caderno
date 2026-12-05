@@ -1,8 +1,10 @@
+import { numerarLotes, rotuloFonte } from "@/core/fontes";
+import { PainelFonte } from "@/ui/PainelFonte";
 import { assuntosDaArea } from "@/core/catalogo";
 import { useCatalogo } from "@/store/useCatalogo";
 import { ListaSugestoes } from "@/ui/ListaSugestoes";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { prepararEdicaoLote, valoresPadrao } from "@/core/edicaoLote";
 import { useStore } from "@/store/useStore";
 import { DIFICULDADES, TIPOS_QUESTAO, type Dificuldade, type TipoQuestao } from "@/types";
@@ -22,10 +24,42 @@ export const Route = createFileRoute("/revisar")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Revisar,
+  validateSearch: (
+    busca: Record<string, unknown>,
+  ): { questao?: string; fonte?: boolean; pagina?: number } => ({
+    questao: typeof busca["questao"] === "string" ? busca["questao"] : undefined,
+    fonte: busca["fonte"] === true ? true : undefined,
+    pagina:
+      typeof busca["pagina"] === "number" &&
+      Number.isSafeInteger(busca["pagina"]) &&
+      busca["pagina"] > 0
+        ? busca["pagina"]
+        : undefined,
+  }),
+  component: PaginaRevisar,
 });
 
-function Revisar() {
+function PaginaRevisar() {
+  const { questao, fonte, pagina } = Route.useSearch();
+  return (
+    <Revisar
+      key={`${questao ?? ""}-${!!fonte}-${pagina ?? ""}`}
+      questaoInicial={questao}
+      mostrarFonte={fonte}
+      paginaInicial={pagina}
+    />
+  );
+}
+
+export function Revisar({
+  questaoInicial,
+  mostrarFonte,
+  paginaInicial,
+}: {
+  questaoInicial?: string;
+  mostrarFonte?: boolean;
+  paginaInicial?: number;
+}) {
   const questoes = useStore((s) => s.questoes);
   const config = useStore((s) => s.config);
   const catalogo = useCatalogo((s) => s.catalogo);
@@ -33,7 +67,16 @@ function Revisar() {
   const removerQuestoes = useStore((s) => s.removerQuestoes);
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [aberta, setAberta] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<string | null>(questaoInicial ?? null);
+  const [aba, setAba] = useState<"questao" | "fonte">(mostrarFonte ? "fonte" : "questao");
+  const questaoEncontrada = questoes.some((q) => q.id === questaoInicial);
+  useEffect(() => {
+    if (!questaoInicial || !questaoEncontrada) return;
+    const quadro = requestAnimationFrame(() => {
+      document.getElementById(`questao-${questaoInicial}`)?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(quadro);
+  }, [questaoInicial, questaoEncontrada]);
   const [campos, setCampos] = useState<
     Partial<{
       area: string;
@@ -67,6 +110,8 @@ function Revisar() {
     dificuldade: lote.dificuldade,
     tipo: lote.tipo || undefined,
   };
+
+  const lotes = useMemo(() => numerarLotes(questoes), [questoes]);
 
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -239,23 +284,36 @@ function Revisar() {
 
       <ul className="space-y-2">
         {lista.map((q) => (
-          <li key={q.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
+          <li
+            key={q.id}
+            id={`questao-${q.id}`}
+            className="scroll-mt-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3"
+          >
             <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
               <input
                 type="checkbox"
-                aria-label={`Selecionar questão ${q.numero ?? ""}`}
+                aria-label={`Selecionar questão ${q.numero ?? ""}${
+                  q.fonte && lotes.size > 1 ? `, lote ${lotes.get(q.fonte.loteId)}` : ""
+                }`}
                 checked={sel.has(q.id)}
                 onChange={() => alternar(q.id)}
                 className="mt-1"
               />
               <button
                 className="min-w-0 text-left"
-                onClick={() => setAberta(aberta === q.id ? null : q.id)}
+                aria-expanded={aberta === q.id}
+                onClick={() => {
+                  setAberta(aberta === q.id ? null : q.id);
+                  setAba("questao");
+                }}
               >
                 <p className="text-xs text-zinc-400">
                   Questão {q.numero ?? "?"} · {q.area || "sem área"} · {q.assunto || "sem assunto"}
                 </p>
                 <p className="truncate text-sm">{q.enunciado}</p>
+                {q.fonte && (
+                  <p className="truncate text-xs text-zinc-400">{rotuloFonte(q, lotes)}</p>
+                )}
                 <div className="mt-1 flex flex-wrap gap-1">
                   {q.avisos.map((a) => (
                     <ChipAviso key={a} aviso={a} />
@@ -264,8 +322,40 @@ function Revisar() {
               </button>
             </div>
             {aberta === q.id && (
-              <div className="mt-3">
-                <Editor questao={q} />
+              <div className="mt-3 space-y-2">
+                <div role="group" aria-label="Painéis de revisão" className="flex gap-2 lg:hidden">
+                  <button
+                    type="button"
+                    className={
+                      CLASSE_BOTAO + " aria-pressed:border-red-500 aria-pressed:text-red-300"
+                    }
+                    aria-pressed={aba === "questao"}
+                    onClick={() => setAba("questao")}
+                  >
+                    Questão
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      CLASSE_BOTAO + " aria-pressed:border-red-500 aria-pressed:text-red-300"
+                    }
+                    aria-pressed={aba === "fonte"}
+                    onClick={() => setAba("fonte")}
+                  >
+                    Fonte
+                  </button>
+                </div>
+                <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+                  <div className={aba === "questao" ? "min-w-0" : "hidden min-w-0 lg:block"}>
+                    <Editor questao={q} />
+                  </div>
+                  <div className={aba === "fonte" ? "min-w-0" : "hidden min-w-0 lg:block"}>
+                    <PainelFonte
+                      questao={q}
+                      paginaInicial={q.id === questaoInicial ? paginaInicial : undefined}
+                    />
+                  </div>
+                </div>
               </div>
             )}
           </li>

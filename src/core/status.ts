@@ -114,7 +114,7 @@ export function statusQuestao(q: Questao): 'ok' | 'atencao' | 'erro' {
 
 export function calcularAuditoria(questoes: Questao[], paginasSemTexto: number[] = []): Auditoria {
   const porTipo: Record<TipoQuestao, number> = { fechada: 0, certo_errado: 0, vf: 0, discursiva: 0 };
-  const vistos = new Set<number>();
+  const porLote = new Map<string | undefined, Set<number>>();
   const duplicadas = new Set<number>();
   let semNumero = 0;
 
@@ -124,17 +124,23 @@ export function calcularAuditoria(questoes: Questao[], paginasSemTexto: number[]
       semNumero += 1;
       continue;
     }
+    const lote = q.fonte?.loteId;
+    const vistos = porLote.get(lote) ?? new Set<number>();
     if (vistos.has(q.numero)) duplicadas.add(q.numero);
     vistos.add(q.numero);
+    porLote.set(lote, vistos);
   }
 
-  const numeros = [...vistos].sort((a, b) => a - b);
+  const numeros = [...porLote.values()].flatMap((lote) => [...lote]).sort((a, b) => a - b);
   const primeiro = numeros.length ? numeros[0] : null;
   const ultimo = numeros.length ? numeros[numeros.length - 1] : null;
 
-  const gaps: number[] = [];
-  if (primeiro !== null && ultimo !== null) {
-    for (let n = primeiro; n <= ultimo; n++) if (!vistos.has(n)) gaps.push(n);
+  const lacunas = new Set<number>();
+  for (const vistos of porLote.values()) {
+    const ordenados = [...vistos].sort((a, b) => a - b);
+    for (let i = 1; i < ordenados.length; i++) {
+      for (let n = ordenados[i - 1] + 1; n < ordenados[i]; n++) lacunas.add(n);
+    }
   }
 
   const gabaritaveis = questoes.filter((q) => q.tipo !== 'discursiva');
@@ -146,12 +152,14 @@ export function calcularAuditoria(questoes: Questao[], paginasSemTexto: number[]
     intervalo = primeiro === ultimo ? `Questão ${primeiro}` : `Questões ${primeiro} a ${ultimo}`;
   }
 
+  if (porLote.size > 1) intervalo = `${porLote.size} lotes com numeração própria`;
+
   return {
     total: questoes.length,
     primeiro,
     ultimo,
     intervalo,
-    gaps,
+    gaps: [...lacunas].sort((a, b) => a - b),
     duplicadas: [...duplicadas].sort((a, b) => a - b),
     semNumero,
     comGabarito,

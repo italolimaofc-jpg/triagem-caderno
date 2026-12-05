@@ -1,0 +1,17 @@
+import type { Questao } from "../types";
+
+export function numerarLotes(questoes: Questao[]): Map<string, number> {
+  const ordem = new Map<string, number>();
+  for (const { fonte } of questoes) {
+    if (fonte && !ordem.has(fonte.loteId)) ordem.set(fonte.loteId, ordem.size + 1);
+  }
+  return ordem;
+}
+
+export function rotuloFonte(questao: Questao, lotes: Map<string, number>): string | undefined {
+  const { fonte } = questao;
+  if (!fonte) return;
+  return lotes.size > 1
+    ? `Lote ${lotes.get(fonte.loteId)} · ${fonte.nomeArquivo}`
+    : fonte.nomeArquivo;
+}

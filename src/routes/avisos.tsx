@@ -1,3 +1,5 @@
+import { numerarLotes, rotuloFonte } from "../core/fontes";
+import { paginaDaPendencia } from "../core/exportacao";
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { AVISOS_PERSISTENTES, DESCRICAO_AVISO, ROTULO_AVISO } from '../core/status';
@@ -19,6 +21,7 @@ export const Route = createFileRoute('/avisos')({
 
 function PaginaAvisos() {
   const questoes = useStore((s) => s.questoes);
+  const lotes = numerarLotes(questoes);
   const removerAviso = useStore((s) => s.removerAviso);
   const [filtro, setFiltro] = useState<Aviso | 'TODOS'>('TODOS');
   const [abertas, setAbertas] = useState<Set<string>>(new Set());
@@ -100,6 +103,9 @@ function PaginaAvisos() {
                 </div>
               </div>
 
+              {q.fonte && (
+                <p className="break-all text-xs text-zinc-400">{rotuloFonte(q, lotes)}</p>
+              )}
               <p className="line-clamp-3 text-sm text-zinc-300">{q.enunciado}</p>
 
               <AlertaConflitoArea questao={q} />
@@ -126,6 +132,15 @@ function PaginaAvisos() {
               <button type="button" className={CLASSE_BOTAO} onClick={() => alternar(q.id)}>
                 {aberta ? 'Fechar editor' : 'Editar questão'}
               </button>
+              {q.fonte && (
+                <Link
+                  to="/revisar"
+                  search={{ questao: q.id, fonte: true, pagina: paginaDaPendencia(q) }}
+                  className={CLASSE_BOTAO}
+                >
+                  Abrir fonte
+                </Link>
+              )}
               {aberta && <Editor questao={q} />}
             </li>
           );

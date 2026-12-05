@@ -1,3 +1,4 @@
+import { PNG_EXPORTAVEL } from "../lib/arquivosLocais";
 import { questaoExportSchema, type Questao } from "../types";
 import { paraExportacao } from "./montar";
 import { LETRAS, RE_ANULADA, RE_REF_IMAGEM } from "./regex";
@@ -19,8 +20,20 @@ export function exigeFigura(q: Questao): boolean {
   );
 }
 
-export function avaliarExportacao(q: Questao, alternativasEsperadas: number) {
-  const questao = paraExportacao(q);
+export function paginaDaPendencia(q: Questao): number | undefined {
+  return exigeFigura(q) ? q.fonte?.paginas?.figura : undefined;
+}
+
+export function avaliarExportacao(
+  q: Questao,
+  alternativasEsperadas: number,
+  recortes?: ReadonlyMap<string, string>,
+) {
+  const imagens = (q.recortes ?? []).flatMap(({ arquivoId }) => {
+    const url = recortes?.get(arquivoId);
+    return url && PNG_EXPORTAVEL.test(url) ? [url] : [];
+  });
+  const questao = paraExportacao(q, imagens);
   const leitura = questaoExportSchema.safeParse(questao);
   const incompatibilidades = leitura.success
     ? []
@@ -43,7 +56,15 @@ export function avaliarExportacao(q: Questao, alternativasEsperadas: number) {
     .filter((aviso) => aviso !== "REF_IMAGEM")
     .map((aviso) => ROTULO_AVISO[aviso]);
   if (estaAnulada(q)) bloqueios.push("Questão anulada.");
-  if (exigeFigura(q)) bloqueios.push("Figura indispensável sem anexo no JSON do Caderno.");
+  if (q.tipo === "discursiva" && q.recortes?.length) {
+    incompatibilidades.push("O importador do Caderno não preserva anexos de discursivas.");
+  }
+  if ((q.recortes?.length ?? 0) > imagens.length) {
+    incompatibilidades.push("Há recortes indisponíveis no navegador.");
+  }
+  if (exigeFigura(q) && !questao.imagens?.length) {
+    bloqueios.push("Figura indispensável sem anexo no JSON do Caderno.");
+  }
   if (q.tipo === "discursiva" && !q.resposta.trim()) revisoes.push("Sem espelho da discursiva.");
   if (q.tipo === "fechada") {
     const letras = q.alternativas.map((a) => a.letra.trim().toUpperCase());
@@ -78,8 +99,12 @@ export function avaliarExportacao(q: Questao, alternativasEsperadas: number) {
   };
 }
 
-export function prepararExportacao(questoes: Questao[], alternativasEsperadas: number) {
-  const avaliacoes = questoes.map((q) => avaliarExportacao(q, alternativasEsperadas));
+export function prepararExportacao(
+  questoes: Questao[],
+  alternativasEsperadas: number,
+  recortes?: ReadonlyMap<string, string>,
+) {
+  const avaliacoes = questoes.map((q) => avaliarExportacao(q, alternativasEsperadas, recortes));
   const contagem: Record<Prontidao, number> = { pronta: 0, revisar: 0, bloqueada: 0 };
   for (const { status } of avaliacoes) contagem[status]++;
   const prontas = avaliacoes

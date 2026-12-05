@@ -23,6 +23,7 @@ function PaginaInicial() {
   const inputRef = useRef<HTMLInputElement>(null);
   const rascunhoRef = useRef<HTMLInputElement>(null);
   const [arrastando, setArrastando] = useState(false);
+  const [manterQuestoes, setManterQuestoes] = useState(false);
 
   const questoes = useStore((s) => s.questoes);
   const arquivoAtual = useStore((s) => s.arquivoAtual);
@@ -47,7 +48,13 @@ function PaginaInicial() {
         window.confirm("Substituir as questões e configurações do lote atual pelo rascunho?"),
       );
     } else {
-      void importar(arquivo, true);
+      if (
+        questoes.length &&
+        !manterQuestoes &&
+        !window.confirm("Substituir as questões atuais por este arquivo?")
+      )
+        return;
+      void importar(arquivo, !manterQuestoes);
     }
   };
 
@@ -100,6 +107,18 @@ function PaginaInicial() {
           }}
         />
       </div>
+
+      {questoes.length > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={manterQuestoes}
+            disabled={processando}
+            onChange={(e) => setManterQuestoes(e.target.checked)}
+          />
+          Manter as questões atuais ao adicionar outro arquivo
+        </label>
+      )}
 
       <div>
         <Button

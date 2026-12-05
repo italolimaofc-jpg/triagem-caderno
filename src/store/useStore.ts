@@ -1,9 +1,15 @@
+import { ErroArquivosLocais, guardarArquivo } from "../lib/arquivosLocais";
 import { useCatalogo } from "./useCatalogo";
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { prepararEdicaoLote, type EdicaoLote } from "../core/edicaoLote";
-import { lerRascunho, type LoteTriagem } from "../core/rascunho";
-import { aplicarAssuntoPadraoEm, montarQuestoes, reclassificarAreas } from '../core/montar';
+import { lerRascunho, restaurarRecursos, type LoteTriagem } from "../core/rascunho";
+import {
+  aplicarAssuntoPadraoEm,
+  gerarId,
+  montarQuestoes,
+  reclassificarAreas,
+} from "../core/montar";
 import { parseQuestoes } from '../core/parser/parseQuestoes';
 import { construirLinhas, linhasDeTexto } from '../core/pdf/buildLines';
 import { PdfEscaneadoError, lerPdf } from '../core/pdf/readPdf';
@@ -44,6 +50,8 @@ interface Estado extends LoteTriagem {
   importar: (arquivo: File, substituir?: boolean) => Promise<void>;
 
   reabrirRascunho: (arquivo: File, confirmar: () => boolean) => Promise<void>;
+  anexarRecorte: (id: string, pagina: number, blob: Blob) => Promise<void>;
+  removerRecorte: (id: string, pagina: number, arquivoId: string) => void;
   aplicarEdicaoLote: (edicao: EdicaoLote, sobrescrever: boolean, ids?: Set<string>) => void;
   atualizarQuestao: (id: string, patch: Partial<Questao>) => void;
   atualizarQuestoes: (ids: string[], patch: Partial<Questao>) => void;
@@ -166,7 +174,21 @@ export const useStore = create<Estado>()(
             );
           }
 
-          const novas = montarQuestoes(resultado.questoes, { ...config, anoPadrao: null });
+          const arquivoId =
+            extensao === "pdf"
+              ? await guardarArquivo(arquivo.slice(0, arquivo.size, "application/pdf"))
+              : undefined;
+          if (execucao !== execucaoAtual) return;
+          const novas = montarQuestoes(
+            resultado.questoes,
+            { ...config, anoPadrao: null },
+            {
+              loteId: gerarId(),
+              nomeArquivo: arquivo.name,
+              metodo: arquivoId ? "pdf" : "texto",
+              arquivoId,
+            },
+          );
           set((s) => ({
             questoes: substituir ? novas : [...s.questoes, ...novas],
             config: substituir ? { ...s.config, anoPadrao: null } : s.config,
@@ -217,7 +239,18 @@ export const useStore = create<Estado>()(
             saltoMaximo: config.saltoMaximo, numeroInicial: config.numeroInicial,
           });
           if (!resultado.questoes.length) throw new Error('Nenhuma questão foi reconhecida no PDF.');
-          const novas = montarQuestoes(resultado.questoes, { ...config, anoPadrao: null });
+          const arquivoId = await guardarArquivo(arquivo.slice(0, arquivo.size, "application/pdf"));
+          if (execucao !== execucaoAtual) return;
+          const novas = montarQuestoes(
+            resultado.questoes,
+            { ...config, anoPadrao: null },
+            {
+              loteId: gerarId(),
+              nomeArquivo: arquivo.name,
+              metodo: "ocr",
+              arquivoId,
+            },
+          );
           set((s) => ({
             questoes: substituir ? novas : [...s.questoes, ...novas],
             config: substituir ? { ...s.config, anoPadrao: null } : s.config,
@@ -230,8 +263,13 @@ export const useStore = create<Estado>()(
         } catch (e) {
           if (execucao !== execucaoAtual) return;
           if (!(e instanceof DOMException && e.name === 'AbortError')) {
-            set({ erro: 'Não foi possível reconhecer o PDF. Confira sua conexão para baixar os arquivos do OCR e tente novamente.',
-              erroEscaneado: true, arquivoEscaneado: arquivo });
+            set({
+              erro: e instanceof ErroArquivosLocais
+                ? e.message
+                : "Não foi possível reconhecer o PDF. Confira sua conexão para baixar os arquivos do OCR e tente novamente.",
+              erroEscaneado: true,
+              arquivoEscaneado: arquivo,
+            });
           }
         } finally {
           if (execucao === execucaoAtual) {
@@ -246,7 +284,7 @@ export const useStore = create<Estado>()(
         const execucao = ++execucaoAtual;
         set({ processando: true, erroRascunho: null });
         try {
-          const lote = lerRascunho(await arquivo.text());
+          const { lote, recursos } = lerRascunho(await arquivo.text());
           if (execucao !== execucaoAtual) return;
           const { questoes, arquivoAtual, arquivoEscaneado } = get();
           const emAndamento =
@@ -255,6 +293,8 @@ export const useStore = create<Estado>()(
             set({ processando: false });
             return;
           }
+          await restaurarRecursos(recursos);
+          if (execucao !== execucaoAtual) return;
           set({
             ...lote,
             processando: false,
@@ -275,6 +315,34 @@ export const useStore = create<Estado>()(
           });
         }
       },
+
+      anexarRecorte: async (id, pagina, blob) => {
+        const arquivoId = await guardarArquivo(blob);
+        set((s) => ({
+          questoes: s.questoes.map((q) => {
+            if (
+              q.id !== id ||
+              q.recortes?.some((r) => r.arquivoId === arquivoId && r.pagina === pagina)
+            )
+              return q;
+            return { ...q, recortes: [...(q.recortes ?? []), { arquivoId, pagina }] };
+          }),
+        }));
+      },
+
+      removerRecorte: (id, pagina, arquivoId) =>
+        set((s) => ({
+          questoes: s.questoes.map((q) =>
+            q.id === id
+              ? {
+                  ...q,
+                  recortes: q.recortes?.filter(
+                    (r) => r.arquivoId !== arquivoId || r.pagina !== pagina,
+                  ),
+                }
+              : q,
+          ),
+        })),
 
       aplicarEdicaoLote: (edicao, sobrescrever, ids) =>
         set((s) => {

@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useStore } from "@/store/useStore";
-import { prepararExportacao } from "@/core/exportacao";
-import { serializarRascunho } from "@/core/rascunho";
+import { numerarLotes, rotuloFonte } from "@/core/fontes";
+import { paginaDaPendencia, prepararExportacao } from "@/core/exportacao";
+import { useImagensRecortes } from "@/hooks/use-imagens-recortes";
+import { exportarRascunho } from "@/core/rascunho";
 import { baixarJson, copiarTexto } from "@/lib/arquivo";
 import { CLASSE_BOTAO, CLASSE_BOTAO_PRIMARIO } from "@/ui/Editor";
 
@@ -22,39 +24,62 @@ export const Route = createFileRoute("/exportar")({
 
 function Exportar() {
   const questoes = useStore((s) => s.questoes);
+  const lotes = useMemo(() => numerarLotes(questoes), [questoes]);
   const alternativasEsperadas = useStore((s) => s.config.alternativasEsperadas);
+  const { carregando, imagens } = useImagensRecortes(questoes);
+  const [preparandoRascunho, setPreparandoRascunho] = useState(false);
+  const [erroRascunho, setErroRascunho] = useState("");
   const { avaliacoes, contagem, json } = useMemo(
-    () => prepararExportacao(questoes, alternativasEsperadas),
-    [questoes, alternativasEsperadas],
+    () => prepararExportacao(questoes, alternativasEsperadas, imagens),
+    [questoes, alternativasEsperadas, imagens],
   );
+
+  const gerarRascunho = async () => {
+    setPreparandoRascunho(true);
+    setErroRascunho("");
+    try {
+      const texto = await exportarRascunho(useStore.getState());
+      baixarJson(texto, "rascunho-triagem-caderno");
+    } catch {
+      setErroRascunho("Não foi possível preparar o rascunho com os arquivos locais.");
+    } finally {
+      setPreparandoRascunho(false);
+    }
+  };
 
   return (
     <div className="min-w-0 space-y-4 pb-24">
       <h1 className="font-serif text-4xl">Exportar</h1>
-      <p className="text-sm text-zinc-400">
-        {contagem.pronta} prontas · {contagem.revisar} para revisar · {contagem.bloqueada}{" "}
-        bloqueadas
-      </p>
+      {carregando ? (
+        <p role="status" className="text-sm text-zinc-400">
+          Carregando recortes…
+        </p>
+      ) : (
+        <p className="text-sm text-zinc-400">
+          {contagem.pronta} prontas · {contagem.revisar} para revisar · {contagem.bloqueada}{" "}
+          bloqueadas
+        </p>
+      )}
 
       <section className="space-y-3">
         <h2 className="font-serif text-xl">JSON do Caderno</h2>
         <div className="flex flex-wrap gap-2">
           <button
             className={CLASSE_BOTAO_PRIMARIO}
-            disabled={!contagem.pronta}
+            disabled={carregando || !contagem.pronta}
             onClick={() => baixarJson(json)}
           >
             Exportar só as prontas
           </button>
           <button
             className={CLASSE_BOTAO}
-            disabled={!contagem.pronta}
+            disabled={carregando || !contagem.pronta}
             onClick={() => void copiarTexto(json)}
           >
             Copiar JSON do Caderno
           </button>
         </div>
-        {contagem.pronta > 0 && (
+        {!carregando && contagem.pronta > 0 && !imagens.size && (
           <pre className="max-h-[60vh] overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs">
             {json}
           </pre>
@@ -68,16 +93,19 @@ function Exportar() {
         </p>
         <button
           className={CLASSE_BOTAO}
-          disabled={!questoes.length}
-          onClick={() =>
-            baixarJson(serializarRascunho(useStore.getState()), "rascunho-triagem-caderno")
-          }
+          disabled={!questoes.length || preparandoRascunho}
+          onClick={() => void gerarRascunho()}
         >
-          Baixar rascunho com pendências
+          {preparandoRascunho ? "Preparando rascunho…" : "Baixar rascunho com pendências"}
         </button>
+        {erroRascunho && (
+          <p role="alert" className="text-sm text-amber-300">
+            {erroRascunho}
+          </p>
+        )}
       </section>
 
-      {contagem.revisar + contagem.bloqueada > 0 && (
+      {!carregando && contagem.revisar + contagem.bloqueada > 0 && (
         <section className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3">
           <h2 className="font-serif text-xl">Pendências</h2>
           <ul className="space-y-2 text-sm">
@@ -88,11 +116,27 @@ function Exportar() {
                     <strong>Questão {questoes[i].numero ?? `sem número (posição ${i + 1})`}</strong>
                     {" · "}
                     {status === "bloqueada" ? "Bloqueada" : "Revisar"}
+                    {questoes[i].fonte && (
+                      <p className="break-all text-xs text-zinc-400">
+                        {rotuloFonte(questoes[i], lotes)}
+                      </p>
+                    )}
                     <ul className="list-disc pl-5">
                       {motivos.map((motivo) => (
                         <li key={motivo}>{motivo}</li>
                       ))}
                     </ul>
+                    <Link
+                      to="/revisar"
+                      search={{
+                        questao: questoes[i].id,
+                        fonte: !!questoes[i].fonte,
+                        pagina: paginaDaPendencia(questoes[i]),
+                      }}
+                      className="text-zinc-300 underline"
+                    >
+                      {questoes[i].fonte ? "Abrir fonte" : "Revisar questão"}
+                    </Link>
                   </li>
                 ),
             )}

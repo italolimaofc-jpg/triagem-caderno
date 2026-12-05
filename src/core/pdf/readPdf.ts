@@ -1,3 +1,4 @@
+import { prepararPdf } from "./documento";
 import type { ItemTexto, LinhaGrafica, PaginaLida } from '../../types';
 
 export const MIN_CARACTERES_POR_PAGINA = 10;
@@ -399,9 +400,7 @@ export async function lerPdf(
   aoProgredir?: (atual: number, total: number) => void,
 ): Promise<ResultadoLeitura> {
   // Import dinâmico: pdf.js só roda no navegador (evita problemas de SSR).
-  const pdfjs = await import('pdfjs-dist');
-  const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const pdfjs = await prepararPdf();
 
   const dados = new Uint8Array(await arquivo.arrayBuffer());
   const doc = await pdfjs.getDocument({ data: dados }).promise;

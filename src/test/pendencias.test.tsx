@@ -6,7 +6,7 @@ import { linhasDeTexto } from '../core/pdf/buildLines';
 import { calcularAvisos } from '../core/status';
 import { PREFIXO_CASO } from '../core/regex';
 import { useStore } from '../store/useStore';
-import { Route } from '../routes/revisar';
+import { Revisar } from "../routes/revisar";
 import { CONFIG_PADRAO, type Questao } from '../types';
 
 const exemplo = (): Questao => ({
@@ -60,9 +60,7 @@ describe('Melhorias do pacote Claude', () => {
   it('muda o tipo em lote somente nas selecionadas sem apagar respostas do mesmo tipo', () => {
     const q = exemplo();
     useStore.setState({ questoes: [q, { ...q, id: 'q2', numero: 2 }] });
-    const Pagina = Route.options.component;
-    if (!Pagina) throw new Error('Página de revisão ausente');
-    render(<Pagina />);
+    render(<Revisar />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar questão 1' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Tipo de questão em lote' }), { target: { value: 'fechada' } });
     expect(screen.getByRole("button", { name: "Aplicar às selecionadas (0)" })).toBeDisabled();

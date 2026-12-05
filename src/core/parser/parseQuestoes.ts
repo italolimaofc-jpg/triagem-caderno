@@ -1,4 +1,4 @@
-import type { Alternativa, Linha, QuestaoBruta, TipoQuestao } from '../../types';
+import type { Alternativa, IntervaloPaginas, Linha, QuestaoBruta, TipoQuestao } from "../../types";
 import { MARCADOR_DIVISOR } from '../divisores';
 import {
   LETRAS,
@@ -10,6 +10,7 @@ import {
   RE_GABARITO_INLINE,
   RE_ITEM_VF,
   RE_JULGUE,
+  RE_REF_IMAGEM,
   RE_UNIDADE_APOS_NUMERO,
   criarReCasoGlobal,
   detectarInicioQuestao,
@@ -28,6 +29,8 @@ export interface OpcoesParse {
 }
 
 export interface CasoCompartilhado {
+  paginaInicio: number;
+  paginaFigura?: number;
   de: number;
   ate: number;
   texto: string;
@@ -45,9 +48,12 @@ interface Bloco {
   numero: number;
   linhas: string[];
   gapAntes: boolean;
+  paginas: IntervaloPaginas;
 }
 
 interface CasoPendente {
+  paginaInicio: number;
+  paginaFigura?: number;
   de: number;
   ate: number;
   linhas: string[];
@@ -224,6 +230,11 @@ function montarBruta(
     explicacao: reflow(a.explicacao),
     casoCompartilhado: caso ? caso.texto : null,
     gapAntes: bloco.gapAntes,
+    paginas: {
+      ...bloco.paginas,
+      inicioCaso: caso?.paginaInicio,
+      figura: bloco.paginas.figura ?? caso?.paginaFigura,
+    },
   };
 }
 
@@ -323,7 +334,13 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
           .replace(/^[\s,.:;–—-]+/, '')
           .replace(/^(?:considere|leia|use|utilize)\s+o\s+(?:caso|texto)(?:\s+cl[ií]nico)?(?:\s+(?:a\s+seguir|abaixo))?\s*[:,.]?\s*/i, '')
           .trim();
-        casoPendente = { de, ate, linhas: resto ? [resto] : [] };
+        casoPendente = {
+          de,
+          ate,
+          linhas: resto ? [resto] : [],
+          paginaInicio: linha.pagina,
+          paginaFigura: RE_REF_IMAGEM.test(resto) ? linha.pagina : undefined,
+        };
         continue;
       }
     }
@@ -363,10 +380,25 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
         const gapAntes = ultimo > 0 && n > ultimo + 1;
         fecharAtual();
         if (casoPendente) {
-          casos.push({ de: casoPendente.de, ate: casoPendente.ate, texto: reflow(casoPendente.linhas) });
+          casos.push({
+            de: casoPendente.de,
+            ate: casoPendente.ate,
+            texto: reflow(casoPendente.linhas),
+            paginaInicio: casoPendente.paginaInicio,
+            paginaFigura: casoPendente.paginaFigura,
+          });
           casoPendente = null;
         }
-        atual = { numero: n, linhas: c.resto ? [c.resto] : [], gapAntes };
+        atual = {
+          numero: n,
+          linhas: c.resto ? [c.resto] : [],
+          gapAntes,
+          paginas: {
+            inicio: linha.pagina,
+            fim: linha.pagina,
+            figura: RE_REF_IMAGEM.test(c.resto) ? linha.pagina : undefined,
+          },
+        };
         blocos.push(atual);
         ultimo = n;
         continue;
@@ -376,9 +408,12 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
     // 4) Texto comum: pertence ao caso pendente ou à questão aberta.
     if (casoPendente) {
       casoPendente.linhas.push(texto);
+      if (RE_REF_IMAGEM.test(texto)) casoPendente.paginaFigura ??= linha.pagina;
       if (casoPendente.linhas.length > 60) casoPendente = null; // descartado: o caso nunca terminou
     } else if (atual) {
       atual.linhas.push(texto);
+      atual.paginas.fim = Math.max(atual.paginas.fim, linha.pagina);
+      if (RE_REF_IMAGEM.test(texto)) atual.paginas.figura ??= linha.pagina;
     }
   }
 

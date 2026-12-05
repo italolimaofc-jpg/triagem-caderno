@@ -1,6 +1,7 @@
 import type {
   Aviso,
   Config,
+  FonteQuestao,
   MapeamentoArea,
   MapeamentoAssunto,
   Questao,
@@ -89,7 +90,11 @@ function textoParaBusca(q: Pick<Questao, 'enunciado' | 'alternativas' | 'explica
 
 /* ───────────── Montagem ───────────── */
 
-export function montarQuestoes(brutas: QuestaoBruta[], config: Config): Questao[] {
+export function montarQuestoes(
+  brutas: QuestaoBruta[],
+  config: Config,
+  arquivo?: Omit<FonteQuestao, "numeroOriginal" | "paginas">,
+): Questao[] {
   return brutas.map((b) => {
     const { instituicao, ano, textoLimpo } = detectarBancaAno(b.enunciado);
     const enunciado = b.casoCompartilhado
@@ -120,6 +125,11 @@ export function montarQuestoes(brutas: QuestaoBruta[], config: Config): Questao[
       areasCandidatas: area.candidatas,
       casoCompartilhado: b.casoCompartilhado !== null,
       anulada: b.anulada || undefined,
+      fonte: arquivo && {
+        ...arquivo,
+        numeroOriginal: b.numero,
+        paginas: arquivo.metodo === "texto" ? undefined : b.paginas,
+      },
     };
     return recalcularAvisos(q, config.alternativasEsperadas);
   });
@@ -152,7 +162,7 @@ export function aplicarAssuntoPadraoEm(
 }
 
 /** Remove os campos internos antes de exportar o JSON do CadernoMQ. */
-export function paraExportacao(q: Questao): QuestaoExport {
+export function paraExportacao(q: Questao, imagens: string[] = []): QuestaoExport {
   const base = {
     area: q.area,
     assunto: q.assunto,
@@ -161,6 +171,7 @@ export function paraExportacao(q: Questao): QuestaoExport {
     dificuldade: q.dificuldade,
     enunciado: q.enunciado,
     explicacao: q.explicacao,
+    ...(imagens.length && q.tipo !== "discursiva" ? { imagens } : {}),
   };
   const resposta = q.resposta.trim().toUpperCase();
   switch (q.tipo) {

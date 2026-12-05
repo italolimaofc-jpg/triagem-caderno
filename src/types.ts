@@ -65,6 +65,27 @@ export interface Alternativa {
   texto: string;
 }
 
+export interface IntervaloPaginas {
+  inicio: number;
+  fim: number;
+  inicioCaso?: number;
+  figura?: number;
+}
+
+export interface FonteQuestao {
+  loteId: string;
+  nomeArquivo: string;
+  numeroOriginal: number;
+  metodo: "pdf" | "ocr" | "texto";
+  arquivoId?: string;
+  paginas?: IntervaloPaginas;
+}
+
+export interface RecorteQuestao {
+  arquivoId: string;
+  pagina: number;
+}
+
 export interface Questao {
   id: string;
   numero: number | null;
@@ -84,6 +105,8 @@ export interface Questao {
   casoCompartilhado: boolean;
   anulada?: boolean;
   figuraIndispensavel?: boolean;
+  fonte?: FonteQuestao;
+  recortes?: RecorteQuestao[];
 }
 
 /** Saída bruta do parser, antes de área/assunto/banca/avisos. */
@@ -96,6 +119,7 @@ export interface QuestaoBruta {
   explicacao: string;
   casoCompartilhado: string | null;
   gapAntes: boolean;
+  paginas?: IntervaloPaginas;
   anulada?: boolean;
 }
 
@@ -222,6 +246,7 @@ const baseSchema = z.object({
   dificuldade: z.enum(['', 'facil', 'media', 'dificil']),
   enunciado: z.string().min(1),
   explicacao: z.string(),
+  imagens: z.array(z.string().startsWith("data:image/png;base64,")).optional(),
 });
 
 export const questaoExportSchema = z.discriminatedUnion('tipo', [
