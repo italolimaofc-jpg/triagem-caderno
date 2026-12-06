@@ -82,7 +82,7 @@ describe("Exportação segura", () => {
     ];
     const { avaliacoes, contagem, json } = prepararExportacao(lote, 4);
 
-    expect(contagem).toEqual({ pronta: 4, revisar: 2, bloqueada: 3 });
+    expect(contagem).toEqual({ pronta: 5, revisar: 2, bloqueada: 2 });
     expect(avaliacoes[4]).toMatchObject({
       compatibilidade: { compativel: true },
       motivos: ["Sem espelho da discursiva."],
@@ -93,13 +93,18 @@ describe("Exportação segura", () => {
     });
     expect(avaliacoes[6].compatibilidade.compativel).toBe(false);
     expect(avaliacoes[7].motivos).toContain("Questão anulada.");
-    expect(avaliacoes[8].motivos).toContain("Figura indispensável sem anexo no JSON do Caderno.");
+    expect(avaliacoes[8]).toMatchObject({
+      status: "pronta",
+      avisosImagem: ["Figura indispensável sem anexo. Adicione a imagem no Caderno."],
+    });
     expect(JSON.parse(json).map((q: Questao) => q.tipo)).toEqual([
       "fechada",
       "certo_errado",
       "vf",
       "discursiva",
+      "fechada",
     ]);
+    expect(JSON.parse(json)[4]).not.toHaveProperty("imagens");
     expect(JSON.parse(json)[3]).toMatchObject({
       resposta: discursiva.resposta,
       resposta_modelo: discursiva.resposta,
@@ -143,8 +148,30 @@ describe("Exportação segura", () => {
             "[Caso compartilhado]\n\nObserve a figura ao lado.\n\nQual é a capital do Brasil?",
         },
         4,
-      ).status,
-    ).toBe("bloqueada");
+      ),
+    ).toMatchObject({ status: "pronta", avisosImagem: [expect.stringContaining("Figura")] });
+  });
+
+  it("exporta questões com [IMAGEM] vindas de Markdown, mas não ignora gabarito inválido", () => {
+    const texto =
+      "## Questão 1\nObserve e identifique o local.\n[IMAGEM]\nA) Natal\nB) Brasília\nC) Palmas\nD) Cuiabá\nGabarito: B";
+    const config = { ...CONFIG_PADRAO, alternativasEsperadas: 4 as const };
+    const [q] = montarQuestoes(parseQuestoes(linhasDeTexto(texto)).questoes, config);
+    const resultado = prepararExportacao(
+      [
+        { ...q, area: "Geografia" },
+        { ...q, area: "Geografia", resposta: "E" },
+      ],
+      4,
+    );
+    expect(resultado.avaliacoes[0]).toMatchObject({
+      status: "pronta",
+      avisosImagem: [expect.stringContaining("Figura")],
+    });
+    expect(resultado.avaliacoes[1].status).toBe("bloqueada");
+    expect(JSON.parse(resultado.json)).toMatchObject([
+      { resposta: "B", enunciado: expect.stringContaining("[IMAGEM]") },
+    ]);
   });
 });
 

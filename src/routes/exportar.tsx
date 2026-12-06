@@ -22,7 +22,7 @@ export const Route = createFileRoute("/exportar")({
   component: Exportar,
 });
 
-function Exportar() {
+export function Exportar() {
   const questoes = useStore((s) => s.questoes);
   const lotesPdf = useStore((s) => s.lotesPdf);
   const lotes = useMemo(() => numerarLotes(questoes), [questoes]);
@@ -34,6 +34,10 @@ function Exportar() {
     () => prepararExportacao(questoes, alternativasEsperadas, imagens),
     [questoes, alternativasEsperadas, imagens],
   );
+
+  const comImagemPendente = avaliacoes.filter(
+    ({ status, avisosImagem }) => status === "pronta" && avisosImagem.length > 0,
+  ).length;
 
   const gerarRascunho = async () => {
     setPreparandoRascunho(true);
@@ -59,6 +63,7 @@ function Exportar() {
         <p className="text-sm text-zinc-400">
           {contagem.pronta} prontas · {contagem.revisar} para revisar · {contagem.bloqueada}{" "}
           bloqueadas
+          {comImagemPendente > 0 && ` · ${comImagemPendente} prontas com imagem pendente`}
         </p>
       )}
 
@@ -106,17 +111,21 @@ function Exportar() {
         )}
       </section>
 
-      {!carregando && contagem.revisar + contagem.bloqueada > 0 && (
+      {!carregando && contagem.revisar + contagem.bloqueada + comImagemPendente > 0 && (
         <section className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3">
           <h2 className="font-serif text-xl">Pendências</h2>
           <ul className="space-y-2 text-sm">
             {avaliacoes.map(
-              ({ status, motivos }, i) =>
-                status !== "pronta" && (
+              ({ status, motivos, avisosImagem }, i) =>
+                (status !== "pronta" || avisosImagem.length > 0) && (
                   <li key={questoes[i].id}>
                     <strong>Questão {questoes[i].numero ?? `sem número (posição ${i + 1})`}</strong>
                     {" · "}
-                    {status === "bloqueada" ? "Bloqueada" : "Revisar"}
+                    {status === "bloqueada"
+                      ? "Bloqueada"
+                      : status === "revisar"
+                        ? "Revisar"
+                        : "Exportável com imagem pendente"}
                     {questoes[i].fonte && (
                       <p className="break-all text-xs text-zinc-400">
                         {rotuloFonte(questoes[i], lotes)}

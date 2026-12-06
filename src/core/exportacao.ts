@@ -49,19 +49,23 @@ export function avaliarExportacao(
   }
 
   const bloqueios: string[] = [];
+  const avisosImagem: string[] = [];
   const revisoes = calcularAvisos(q, alternativasEsperadas)
     .filter((aviso) => aviso !== "REF_IMAGEM")
     .map((aviso) => ROTULO_AVISO[aviso]);
   if (gabaritoDeOutraVersao(q)) revisoes.push("A resposta veio de um gabarito de outra versão.");
   if (estaAnulada(q)) bloqueios.push("Questão anulada.");
   if (q.tipo === "discursiva" && q.recortes?.length) {
-    incompatibilidades.push("O importador do Caderno não preserva anexos de discursivas.");
-  }
-  if ((q.recortes?.length ?? 0) > imagens.length) {
-    incompatibilidades.push("Há recortes indisponíveis no navegador.");
-  }
-  if (exigeFigura(q) && !questao.imagens?.length) {
-    bloqueios.push("Figura indispensável sem anexo no JSON do Caderno.");
+    avisosImagem.push(
+      "O JSON não leva os recortes de discursivas. Adicione as imagens no Caderno.",
+    );
+  } else {
+    const recortesIndisponiveis = (q.recortes?.length ?? 0) > imagens.length;
+    if (recortesIndisponiveis) {
+      avisosImagem.push("Há recortes indisponíveis. Adicione as imagens faltantes no Caderno.");
+    } else if (exigeFigura(q) && !questao.imagens?.length) {
+      avisosImagem.push("Figura indispensável sem anexo. Adicione a imagem no Caderno.");
+    }
   }
   if (q.tipo === "discursiva" && !q.resposta.trim()) revisoes.push("Sem espelho da discursiva.");
   if (q.tipo === "fechada") {
@@ -93,7 +97,8 @@ export function avaliarExportacao(
     compatibilidade,
     prontidao,
     status,
-    motivos: [...new Set([...incompatibilidades, ...bloqueios, ...revisoes])],
+    avisosImagem,
+    motivos: [...new Set([...incompatibilidades, ...bloqueios, ...revisoes, ...avisosImagem])],
   };
 }
 

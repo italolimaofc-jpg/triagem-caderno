@@ -60,9 +60,11 @@ da pendência. No celular, os painéis ficam nas abas **Questão** e **Fonte**.
 
 Para anexar uma figura ou tabela, marque a região da página, gere a prévia e
 confirme. O PDF e os recortes ficam no IndexedDB. O rascunho baixado inclui os
-arquivos disponíveis e pode ser reaberto em outro navegador. Questões
-discursivas com recortes ficam bloqueadas porque o importador do Caderno
-descarta imagens desse tipo.
+arquivos disponíveis e pode ser reaberto em outro navegador. Figuras faltantes
+ou recortes indisponíveis aparecem como aviso em **Revisar** e **Exportar**,
+sem excluir a questão do JSON quando ela estiver pronta nos demais campos.
+Recortes válidos seguem no JSON dos tipos compatíveis. As discursivas são
+exportadas sem anexos; adicione essas imagens diretamente no Caderno.
 
 ## Gabarito separado
 

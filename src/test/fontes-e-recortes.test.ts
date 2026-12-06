@@ -69,23 +69,39 @@ describe("fonte e recortes", () => {
     expect(calcularAuditoria([q, { ...q, id: "repetida" }]).duplicadas).toEqual([1]);
   });
 
-  it("exporta o PNG dos três formatos compatíveis e bloqueia a imagem que seria perdida", () => {
+  it("exporta PNG válidos e avisa sobre anexos que não serão incluídos", () => {
     const [q] = montarOrigem();
     const tipos = ["fechada", "certo_errado", "vf", "discursiva"] as const;
     const lote = tipos.map((tipo) => formatarQuestao(q, tipo));
     const recortes = new Map([["b".repeat(64), figura]]);
     const { avaliacoes, contagem, json } = prepararExportacao(lote, 4, recortes);
-    expect(contagem).toEqual({ pronta: 3, revisar: 0, bloqueada: 1 });
+    expect(contagem).toEqual({ pronta: 4, revisar: 0, bloqueada: 0 });
     expect(JSON.parse(json).map(({ imagens }: { imagens: string[] }) => imagens)).toEqual([
       [figura],
       [figura],
       [figura],
+      undefined,
     ]);
-    expect(avaliacoes[3].motivos).toContain(
-      "O importador do Caderno não preserva anexos de discursivas.",
-    );
-    expect(avaliarExportacao(lote[0], 4).status).toBe("bloqueada");
-    expect(avaliarExportacao({ ...lote[0], recortes: [] }, 4).status).toBe("bloqueada");
+    expect(avaliacoes[3].avisosImagem[0]).toContain("não leva os recortes de discursivas");
+    expect(avaliarExportacao(lote[0], 4)).toMatchObject({
+      status: "pronta",
+      avisosImagem: [expect.stringMatching(/recortes indisponíveis/)],
+    });
+    const parcial = {
+      ...lote[0],
+      recortes: [...lote[0].recortes!, { arquivoId, pagina: 3 }],
+    };
+    expect(
+      avaliarExportacao(parcial, 4, new Map([...recortes, [arquivoId, "inválido"]])),
+    ).toMatchObject({
+      status: "pronta",
+      questao: { imagens: [figura] },
+      avisosImagem: [expect.stringMatching(/recortes indisponíveis/)],
+    });
+    expect(avaliarExportacao({ ...lote[0], recortes: [] }, 4)).toMatchObject({
+      status: "pronta",
+      avisosImagem: [expect.stringMatching(/Figura indispensável/)],
+    });
   });
 
   it("reabre o formato anterior e mantém referências de origem e recortes no atual", () => {
