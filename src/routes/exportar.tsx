@@ -39,6 +39,10 @@ export function Exportar() {
     ({ status, avisosImagem }) => status === "pronta" && avisosImagem.length > 0,
   ).length;
 
+  const comEnunciadoCurto = avaliacoes.filter(
+    ({ status, enunciadoCurto }) => status === "pronta" && enunciadoCurto,
+  ).length;
+
   const gerarRascunho = async () => {
     setPreparandoRascunho(true);
     setErroRascunho("");
@@ -64,6 +68,7 @@ export function Exportar() {
           {contagem.pronta} prontas · {contagem.revisar} para revisar · {contagem.bloqueada}{" "}
           bloqueadas
           {comImagemPendente > 0 && ` · ${comImagemPendente} prontas com imagem pendente`}
+          {comEnunciadoCurto > 0 && ` · ${comEnunciadoCurto} prontas com enunciado curto`}
         </p>
       )}
 
@@ -111,13 +116,13 @@ export function Exportar() {
         )}
       </section>
 
-      {!carregando && contagem.revisar + contagem.bloqueada + comImagemPendente > 0 && (
+      {!carregando && contagem.revisar + contagem.bloqueada + comImagemPendente + comEnunciadoCurto > 0 && (
         <section className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3">
           <h2 className="font-serif text-xl">Pendências</h2>
           <ul className="space-y-2 text-sm">
             {avaliacoes.map(
-              ({ status, motivos, avisosImagem }, i) =>
-                (status !== "pronta" || avisosImagem.length > 0) && (
+              ({ status, motivos, avisosImagem, enunciadoCurto }, i) =>
+                (status !== "pronta" || avisosImagem.length > 0 || enunciadoCurto) && (
                   <li key={questoes[i].id}>
                     <strong>Questão {questoes[i].numero ?? `sem número (posição ${i + 1})`}</strong>
                     {" · "}
@@ -125,7 +130,9 @@ export function Exportar() {
                       ? "Bloqueada"
                       : status === "revisar"
                         ? "Revisar"
-                        : "Exportável com imagem pendente"}
+                        : enunciadoCurto
+                          ? "Exportável com enunciado curto"
+                          : "Exportável com imagem pendente"}
                     {questoes[i].fonte && (
                       <p className="break-all text-xs text-zinc-400">
                         {rotuloFonte(questoes[i], lotes)}

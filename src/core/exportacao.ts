@@ -50,8 +50,10 @@ export function avaliarExportacao(
 
   const bloqueios: string[] = [];
   const avisosImagem: string[] = [];
-  const revisoes = calcularAvisos(q, alternativasEsperadas)
-    .filter((aviso) => aviso !== "REF_IMAGEM")
+  const avisos = calcularAvisos(q, alternativasEsperadas);
+  const enunciadoCurto = avisos.includes("ENUNCIADO_CURTO");
+  const revisoes = avisos
+    .filter((aviso) => aviso !== "REF_IMAGEM" && aviso !== "ENUNCIADO_CURTO")
     .map((aviso) => ROTULO_AVISO[aviso]);
   if (gabaritoDeOutraVersao(q)) revisoes.push("A resposta veio de um gabarito de outra versão.");
   if (estaAnulada(q)) bloqueios.push("Questão anulada.");
@@ -98,7 +100,16 @@ export function avaliarExportacao(
     prontidao,
     status,
     avisosImagem,
-    motivos: [...new Set([...incompatibilidades, ...bloqueios, ...revisoes, ...avisosImagem])],
+    enunciadoCurto,
+    motivos: [
+      ...new Set([
+        ...incompatibilidades,
+        ...bloqueios,
+        ...revisoes,
+        ...avisosImagem,
+        ...(enunciadoCurto ? [ROTULO_AVISO.ENUNCIADO_CURTO] : []),
+      ]),
+    ],
   };
 }
 

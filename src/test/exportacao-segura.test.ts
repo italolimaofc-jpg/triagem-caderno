@@ -112,6 +112,29 @@ describe("Exportação segura", () => {
     });
   });
 
+  it("avisa sobre enunciado curto sem tirar a questão válida do JSON", () => {
+    const curta = { ...fechada, enunciado: "Qual capital?" };
+    const { avaliacoes, json } = prepararExportacao(
+      [
+        curta,
+        { ...curta, enunciado: "   " },
+        { ...curta, resposta: "" },
+        { ...curta, alternativas: curta.alternativas.slice(0, 3) },
+        { ...curta, enunciado: "[ILEGÍVEL]" },
+      ],
+      4,
+    );
+
+    expect(avaliacoes.map(({ status }) => status)).toEqual([
+      "pronta", "bloqueada", "revisar", "revisar", "revisar",
+    ]);
+    expect(avaliacoes[0]).toMatchObject({
+      enunciadoCurto: true,
+      motivos: ["Enunciado muito curto"],
+    });
+    expect(JSON.parse(json)).toMatchObject([{ enunciado: curta.enunciado, resposta: "B" }]);
+  });
+
   it("valida C/E, alternativas e a sequência de V/F, inclusive a perda de tipo no Caderno", () => {
     expect(avaliarExportacao({ ...ce, resposta: "F" }, 4).status).toBe("revisar");
     expect(avaliarExportacao({ ...vf, resposta: "F-V" }, 4).compatibilidade.compativel).toBe(false);
