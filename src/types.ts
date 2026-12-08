@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_TAGS_QUESTAO, MAX_TAMANHO_TAG } from './core/tagsQuestao';
 
 /* ───────────── Tipos de questão ───────────── */
 
@@ -148,6 +149,8 @@ export interface Questao {
   alternativas: Alternativa[];
   resposta: string;
   explicacao: string;
+  /** Tags temáticas da questão, não são palavras-chave dos dicionários. */
+  tags?: string[];
   /** Campos internos (não exportados). */
   avisos: Aviso[];
   areasCandidatas: string[];
@@ -169,6 +172,7 @@ export interface QuestaoBruta {
   resposta: string;
   explicacao: string;
   casoCompartilhado: string | null;
+  tags?: string[];
   gapAntes: boolean;
   paginas?: IntervaloPaginas;
   anulada?: boolean;
@@ -298,6 +302,7 @@ const baseSchema = z.object({
   dificuldade: z.enum(['', 'facil', 'media', 'dificil']),
   enunciado: z.string().min(1),
   explicacao: z.string(),
+  tags: z.array(z.string().refine((tag) => tag.trim().length > 0 && [...tag].length <= MAX_TAMANHO_TAG)).max(MAX_TAGS_QUESTAO).optional(),
   imagens: z.array(z.string().startsWith("data:image/png;base64,")).optional(),
 });
 

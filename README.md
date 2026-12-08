@@ -98,3 +98,32 @@ aceita reorganização do texto local e não atribui novos gabaritos.
 O rascunho inclui as páginas processadas para continuar a revisão em outro
 navegador. O PDF e os trechos ficam no dispositivo. O OCR pode baixar seus
 recursos estáticos na primeira execução.
+
+## Tags nas provas em Markdown
+
+Arquivos `.md` e `.markdown` podem trazer uma linha opcional `Tags:` por questão.
+Use ponto e vírgula para separar os rótulos. Exemplo:
+
+```markdown
+Tags: Crise asmática grave; Corticoide sistêmico
+```
+
+Importe o arquivo de prova no Triagem, confira **Tags da questão** em **Revisar**
+e exporte o JSON. A linha não faz parte do enunciado, da alternativa nem do
+comentário. As tags seguem no campo `"tags"` do JSON; questões sem tags
+continuam no formato anterior. O Triagem mantém a primeira grafia válida de
+cada tag, desconsiderando diferenças de caixa, acentos e espaços. Rótulos
+vazios ou com mais de 40 caracteres são ignorados e são mantidas até 10 tags.
+Não coloque tags no gabarito separado.
+
+**Trecho para acrescentar ao prompt de transcrição:**
+
+```text
+Em prova.md, inclua uma linha opcional "Tags: tema específico; outro tema"
+por questão, depois das alternativas (ou do enunciado discursivo) e antes
+de "Comentário:". Use de 1 a 3 tags temáticas em português, com até 40
+caracteres cada, separadas por ponto e vírgula. Use apenas conceitos
+realmente cobrados. Se não houver confiança, omita a linha.
+Preserve a numeração e o texto originais, as tabelas Markdown e os
+marcadores [IMAGEM]. Não adicione tags a gabarito.md.
+```

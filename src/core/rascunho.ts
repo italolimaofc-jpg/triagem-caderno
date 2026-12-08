@@ -81,6 +81,7 @@ const questaoSchema = z.object({
   alternativas: z.array(z.object({ letra: z.string(), texto: z.string() })),
   resposta: z.string(),
   explicacao: z.string(),
+  tags: z.array(z.string()).optional(),
   avisos: z.array(z.enum(TODOS_AVISOS)),
   areasCandidatas: z.array(z.string()),
   casoCompartilhado: z.boolean(),

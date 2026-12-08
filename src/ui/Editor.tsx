@@ -3,6 +3,7 @@ import { assuntosDaArea, resolverRotulos } from "../core/catalogo";
 import { useCatalogo } from "../store/useCatalogo";
 import { ListaSugestoes } from "./ListaSugestoes";
 import { avaliarExportacao, exigeFigura } from "../core/exportacao";
+import { lerTagsQuestao } from "../core/tagsQuestao";
 import { useEffect, useMemo, useState } from 'react';
 import { estaAnulada, ROTULO_AVISO, GRAVIDADE_AVISO } from "../core/status";
 import { useStore } from '../store/useStore';
@@ -437,6 +438,15 @@ export function Editor({ questao }: { questao: Questao }) {
             : ` · linha ${questao.origemGabarito.linha}`}
         </p>
       )}
+
+      <div>
+        <label htmlFor={`tags-${questao.id}`} className={CLASSE_ROTULO}>Tags da questão</label>
+        <Campo id={`tags-${questao.id}`} valor={(questao.tags ?? []).join('; ')}
+          placeholder="Crise asmática grave; Corticoide sistêmico"
+          normalizarValor={(valor) => lerTagsQuestao(valor).join('; ')}
+          aoConfirmar={(valor) => patch({ tags: lerTagsQuestao(valor) })} />
+        <p className="mt-1 text-xs text-zinc-400">Separe por ponto e vírgula. Até 10 tags, com até 40 caracteres cada.</p>
+      </div>
 
       <div>
         <label className={CLASSE_ROTULO}>Explicação / comentário</label>

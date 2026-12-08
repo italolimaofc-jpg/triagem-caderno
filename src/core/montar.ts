@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import { PREFIXO_CASO, detectarBancaAno, escaparRegex, normalizar } from './regex';
 import { recalcularAvisos } from './status';
+import { normalizarTagsQuestao } from './tagsQuestao';
 
 export { PREFIXO_CASO };
 
@@ -127,6 +128,7 @@ export function montarQuestoes(
       alternativas: b.alternativas,
       resposta: b.resposta,
       explicacao: b.explicacao,
+      ...(b.tags?.length ? { tags: b.tags } : {}),
       avisos,
       areasCandidatas: area.candidatas,
       casoCompartilhado: b.casoCompartilhado !== null,
@@ -169,6 +171,7 @@ export function aplicarAssuntoPadraoEm(
 
 /** Remove os campos internos antes de exportar o JSON do CadernoMQ. */
 export function paraExportacao(q: Questao, imagens: string[] = []): QuestaoExport {
+  const tags = normalizarTagsQuestao(q.tags ?? []);
   const base = {
     area: q.area,
     assunto: q.assunto,
@@ -177,6 +180,7 @@ export function paraExportacao(q: Questao, imagens: string[] = []): QuestaoExpor
     dificuldade: q.dificuldade,
     enunciado: q.enunciado,
     explicacao: q.explicacao,
+    ...(tags.length ? { tags } : {}),
     ...(imagens.length && q.tipo !== "discursiva" ? { imagens } : {}),
   };
   const resposta = q.resposta.trim().toUpperCase();

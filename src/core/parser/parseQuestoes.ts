@@ -1,5 +1,6 @@
 import type { Alternativa, IntervaloPaginas, Linha, QuestaoBruta, TipoQuestao } from "../../types";
 import { MARCADOR_DIVISOR } from '../divisores';
+import { lerTagsQuestao, normalizarTagsQuestao } from '../tagsQuestao';
 import {
   LETRAS,
   RE_ALTERNATIVA,
@@ -29,6 +30,8 @@ export interface OpcoesParse {
   aceitarPrimeiroNumero?: boolean;
   /** Evita que listas numeradas dentro do enunciado virem questões. */
   protegerListas?: boolean;
+  /** Reconhece metadados Tags: somente na importação direta de Markdown. */
+  reconhecerTags?: boolean;
 }
 
 export interface CasoCompartilhado {
@@ -52,6 +55,7 @@ interface Bloco {
   linhas: string[];
   gapAntes: boolean;
   paginas: IntervaloPaginas;
+  tags?: string[];
 }
 
 interface CasoPendente {
@@ -281,6 +285,7 @@ function montarBruta(
     resposta: anulada ? "" : normalizarResposta(respostaBruta, tipo, a.itensVf),
     anulada,
     explicacao: reflow(a.explicacao),
+    ...(bloco.tags?.length ? { tags: bloco.tags } : {}),
     casoCompartilhado: caso ? caso.texto : null,
     gapAntes: bloco.gapAntes,
     paginas: {
@@ -362,6 +367,15 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
     if (emGabarito) {
       coletarGabarito(texto, gabaritoGlobal);
       continue;
+    }
+    if (opcoes.reconhecerTags) {
+      const tags = /^tags\s*:\s*(.*)$/i.exec(texto);
+      if (tags) {
+        if (atual && !casoPendente) {
+          atual.tags = normalizarTagsQuestao([...(atual.tags ?? []), ...lerTagsQuestao(tags[1])]);
+        }
+        continue;
+      }
     }
     if (ultimo > 0 && iniciaGabaritoGlobal(linhas, i)) {
       emGabarito = true;
