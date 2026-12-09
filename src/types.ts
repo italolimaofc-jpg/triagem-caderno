@@ -172,6 +172,8 @@ export interface QuestaoBruta {
   resposta: string;
   explicacao: string;
   casoCompartilhado: string | null;
+  area?: string;
+  assunto?: string;
   tags?: string[];
   gapAntes: boolean;
   paginas?: IntervaloPaginas;

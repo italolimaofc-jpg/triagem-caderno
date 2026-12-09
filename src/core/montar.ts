@@ -109,7 +109,9 @@ export function montarQuestoes(
       : textoLimpo;
 
     const busca = textoParaBusca({ enunciado, alternativas: b.alternativas, explicacao: b.explicacao });
-    const area = resolverArea(busca, config.dicionarioArea, config.areaPadrao, enunciado);
+    const area: ResultadoArea = b.area
+      ? { area: b.area, candidatas: [], conflito: false }
+      : resolverArea(busca, config.dicionarioArea, config.areaPadrao, enunciado);
 
     const avisos: Aviso[] = [];
     if (b.gapAntes) avisos.push('GAP_NUMERACAO');
@@ -120,7 +122,7 @@ export function montarQuestoes(
       numero: b.numero,
       tipo: b.tipo,
       area: area.area,
-      assunto: resolverAssunto(busca, config.dicionarioAssunto, config.assuntoPadrao, area.area, enunciado),
+      assunto: b.assunto || resolverAssunto(busca, config.dicionarioAssunto, config.assuntoPadrao, area.area, enunciado),
       instituicao: instituicao || config.instituicaoPadrao,
       ano: ano ?? config.anoPadrao,
       dificuldade: '',
