@@ -247,7 +247,7 @@ export const useStore = create<Estado>()(
             const resultado = parseQuestoes(linhas, {
               saltoMaximo: config.saltoMaximo,
               numeroInicial: config.numeroInicial,
-              reconhecerTags: extensao === "md" || extensao === "markdown",
+              reconhecerMetadadosMarkdown: extensao === "md" || extensao === "markdown",
             });
             novas = montarQuestoes(
               resultado.questoes,

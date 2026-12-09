@@ -99,7 +99,25 @@ O rascunho inclui as páginas processadas para continuar a revisão em outro
 navegador. O PDF e os trechos ficam no dispositivo. O OCR pode baixar seus
 recursos estáticos na primeira execução.
 
-## Tags nas provas em Markdown
+## Área, assunto e tags nas provas em Markdown
+
+Na importação direta de `prova.md` (`.md` ou `.markdown`), cada questão pode
+trazer os campos opcionais `Área:` e `Assunto:` em linhas próprias, após as
+alternativas (ou o enunciado discursivo) e antes de `Comentário:`. Exemplo:
+
+```markdown
+Área: Pediatria
+Assunto: Asma
+Tags: Crise asmática grave; Corticoide sistêmico
+```
+
+O primeiro valor não vazio de cada campo tem prioridade sobre a classificação
+automática. Se um campo faltar ou vier vazio, só ele segue a classificação
+habitual. Se apenas a área for informada, o dicionário de assuntos usa essa
+área. Os campos aparecem em **Revisar** e no JSON, sem entrar no enunciado,
+nas alternativas ou no comentário. Não os inclua no gabarito separado.
+
+### Tags
 
 Arquivos `.md` e `.markdown` podem trazer uma linha opcional `Tags:` por questão.
 Use ponto e vírgula para separar os rótulos. Exemplo:
@@ -119,11 +137,12 @@ Não coloque tags no gabarito separado.
 **Trecho para acrescentar ao prompt de transcrição:**
 
 ```text
-Em prova.md, inclua uma linha opcional "Tags: tema específico; outro tema"
-por questão, depois das alternativas (ou do enunciado discursivo) e antes
-de "Comentário:". Use de 1 a 3 tags temáticas em português, com até 40
-caracteres cada, separadas por ponto e vírgula. Use apenas conceitos
-realmente cobrados. Se não houver confiança, omita a linha.
+Em prova.md, após as alternativas (ou o enunciado discursivo) e antes
+de "Comentário:", use linhas próprias: "Área: nome da área", "Assunto: nome
+do assunto" e "Tags: tema específico; outro tema". Use, se fornecidos, os nomes
+do catálogo do Caderno. Omita os campos sobre os quais não tiver confiança.
+Use de 1 a 3 tags temáticas em português, com até 40 caracteres cada,
+separadas por ponto e vírgula. Use apenas conceitos realmente cobrados.
 Preserve a numeração e o texto originais, as tabelas Markdown e os
-marcadores [IMAGEM]. Não adicione tags a gabarito.md.
+marcadores [IMAGEM]. Não adicione esses campos a gabarito.md.
 ```

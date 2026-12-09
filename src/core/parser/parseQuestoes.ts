@@ -30,8 +30,8 @@ export interface OpcoesParse {
   aceitarPrimeiroNumero?: boolean;
   /** Evita que listas numeradas dentro do enunciado virem questões. */
   protegerListas?: boolean;
-  /** Reconhece metadados Tags: somente na importação direta de Markdown. */
-  reconhecerTags?: boolean;
+  /** Reconhece Área:, Assunto: e Tags: na importação direta de Markdown. */
+  reconhecerMetadadosMarkdown?: boolean;
 }
 
 export interface CasoCompartilhado {
@@ -55,6 +55,8 @@ interface Bloco {
   linhas: string[];
   gapAntes: boolean;
   paginas: IntervaloPaginas;
+  area?: string;
+  assunto?: string;
   tags?: string[];
 }
 
@@ -285,6 +287,8 @@ function montarBruta(
     resposta: anulada ? "" : normalizarResposta(respostaBruta, tipo, a.itensVf),
     anulada,
     explicacao: reflow(a.explicacao),
+    ...(bloco.area ? { area: bloco.area } : {}),
+    ...(bloco.assunto ? { assunto: bloco.assunto } : {}),
     ...(bloco.tags?.length ? { tags: bloco.tags } : {}),
     casoCompartilhado: caso ? caso.texto : null,
     gapAntes: bloco.gapAntes,
@@ -368,13 +372,21 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
       coletarGabarito(texto, gabaritoGlobal);
       continue;
     }
-    if (opcoes.reconhecerTags) {
-      const tags = /^tags\s*:\s*(.*)$/i.exec(texto);
-      if (tags) {
-        if (atual && !casoPendente) {
-          atual.tags = normalizarTagsQuestao([...(atual.tags ?? []), ...lerTagsQuestao(tags[1])]);
+    if (opcoes.reconhecerMetadadosMarkdown) {
+      const metadado = /^([^:]+):\s*(.*)$/.exec(texto);
+      if (metadado) {
+        const campo = normalizar(metadado[1].trim());
+        const valor = metadado[2].trim();
+        if (campo === 'tags') {
+          if (atual && !casoPendente) {
+            atual.tags = normalizarTagsQuestao([...(atual.tags ?? []), ...lerTagsQuestao(valor)]);
+          }
+          continue;
         }
-        continue;
+        if (atual && !casoPendente && (campo === 'area' || campo === 'assunto')) {
+          if (valor) atual[campo] ??= valor;
+          continue;
+        }
       }
     }
     if (ultimo > 0 && iniciaGabaritoGlobal(linhas, i)) {
