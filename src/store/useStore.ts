@@ -241,13 +241,14 @@ export const useStore = create<Estado>()(
               return;
             }
           } else if (["md", "markdown", "txt"].includes(extensao)) {
-            const linhas = linhasDeTexto(await arquivo.text());
+            const markdown = extensao === "md" || extensao === "markdown";
+            const linhas = linhasDeTexto(await arquivo.text(), markdown);
             if (execucao !== execucaoAtual) return;
             const { config } = get();
             const resultado = parseQuestoes(linhas, {
               saltoMaximo: config.saltoMaximo,
               numeroInicial: config.numeroInicial,
-              reconhecerMetadadosMarkdown: extensao === "md" || extensao === "markdown",
+              reconhecerMetadadosMarkdown: markdown,
             });
             novas = montarQuestoes(
               resultado.questoes,
