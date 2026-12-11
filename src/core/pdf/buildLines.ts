@@ -287,17 +287,18 @@ export function construirLinhas(paginas: PaginaLida[]): Linha[] {
 }
 
 /** Entrada em texto/Markdown (.md, .txt): uma Linha por linha do arquivo. */
-export function linhasDeTexto(conteudo: string): Linha[] {
+export function linhasDeTexto(conteudo: string, preservarMarkdown = false): Linha[] {
   return conteudo
     .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((bruta, i): Linha => ({
       texto: limparLinhaMarkdown(bruta).trim(),
+      ...(preservarMarkdown ? { markdownOriginal: bruta } : {}),
       pagina: 1,
       y: i,
       x: 0,
       banda: 'central',
       coluna: null,
     }))
-    .filter((l) => l.texto.length > 0);
+    .filter((l) => preservarMarkdown || l.texto.length > 0);
 }
