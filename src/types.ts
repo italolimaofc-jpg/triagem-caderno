@@ -266,6 +266,7 @@ export type BandaPagina = 'superior' | 'central' | 'inferior';
 
 export interface Linha {
   texto: string;
+  markdownOriginal?: string;
   pagina: number;
   y: number;
   x: number;
