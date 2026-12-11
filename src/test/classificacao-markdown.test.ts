@@ -98,6 +98,68 @@ describe("área e assunto na importação direta", () => {
     });
   });
 
+  it("preserva o Markdown do comentário da importação até a exportação", async () => {
+    const comentario = [
+      "**Resumo do conteúdo**",
+      "Resumo com **destaque** e *itálico*.",
+      "",
+      "**Resolução**",
+      "**Resposta correta:** A, pelo raciocínio a seguir.",
+      "**A)** Primeira explicação.",
+      "**B)** Segunda explicação.",
+      "",
+      "**Pontos-chave**",
+      "- Primeiro ponto.",
+      "- Segundo ponto.",
+      "",
+      "**Atenção**",
+      "Um alerta que não substitui o gabarito.",
+      "",
+      "**Fontes consultadas**",
+      "- [Documento](https://example.org/documento).",
+    ].join("\n");
+    const prova = [
+      "## Questão 01",
+      "(UFPE 2025) **Enunciado** da primeira questão.",
+      "A) **Primeira**",
+      "B) Segunda",
+      "C) Terceira",
+      "D) Quarta",
+      "Área: Pediatria",
+      "Assunto: Conduta inicial",
+      "**Comentário:**",
+      comentario,
+      "Gabarito: A",
+      "",
+      "## Questão 02",
+      "Enunciado da segunda questão.",
+      "Resposta: Espelho de resposta.",
+      "Comentário: **Comentário separado** do espelho.",
+    ].join("\n");
+    await useStore.getState().importar({
+      name: "prova.md",
+      text: async () => prova.replace(/\n/g, "\r\n"),
+    } as File);
+    const { questoes, erro } = useStore.getState();
+    expect(erro).toBeNull();
+    expect(questoes).toHaveLength(2);
+    const exportadas: QuestaoExport[] = JSON.parse(prepararExportacao(questoes, 4).json);
+    expect(exportadas[0]).toMatchObject({
+      enunciado: "Enunciado da primeira questão.",
+      area: "Pediatria",
+      assunto: "Conduta inicial",
+      instituicao: "UFPE",
+      ano: 2025,
+      resposta: "A",
+      explicacao: comentario,
+    });
+    expect(exportadas[0].alternativas[0].texto).toBe("Primeira");
+    expect(exportadas[1]).toMatchObject({
+      resposta_modelo: "Espelho de resposta.",
+      explicacao: "**Comentário separado** do espelho.",
+    });
+  });
+
   it("não interpreta os mesmos rótulos como metadados em TXT", async () => {
     await useStore.getState().importar({
       name: "prova.txt",

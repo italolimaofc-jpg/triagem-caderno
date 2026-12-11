@@ -53,6 +53,7 @@ export interface ResultadoParse {
 interface Bloco {
   numero: number;
   linhas: string[];
+  markdown?: Map<number, string>;
   gapAntes: boolean;
   paginas: IntervaloPaginas;
   area?: string;
@@ -81,6 +82,7 @@ interface Analise {
   itensVf: ItemVf[];
   resposta: string;
   explicacao: string[];
+  preservarExplicacao: boolean;
   anulada: boolean;
 }
 
@@ -105,6 +107,7 @@ function alternativasSemPontuacao(linhas: string[]): Map<number, Alternativa> {
   let anterior = -1;
 
   for (const [i, linha] of linhas.entries()) {
+    if (!linha) continue;
     if (RE_GABARITO_INLINE.test(linha) || RE_EXPLICACAO.test(linha)) break;
     if (notaDeComentarioDoSite(linha)) continue;
     if (anterior >= 0 && i - anterior > 14) {
@@ -124,12 +127,17 @@ function alternativasSemPontuacao(linhas: string[]): Map<number, Alternativa> {
   return melhor.size >= 3 ? melhor : new Map();
 }
 
-function analisarLinhas(linhas: string[]): Analise {
+const RE_COMENTARIO_MD =
+  /^\s*(?:\*\*|__)?(?:coment[áa]rios?|explica[çc][ãa]o|justificativa|resolu[çc][ãa]o)(?:\s+da\s+quest[ãa]o)?(?:\*\*|__)?\s*:(?:\*\*|__)?(?=\s|$)\s*/i;
+
+function analisarLinhas(linhas: string[], markdown?: Map<number, string>): Analise {
   const enunciado: string[] = [];
   const alternativas: Alternativa[] = [];
   const itensVf: ItemVf[] = [];
   const explicacao: string[] = [];
   let resposta = '';
+  let preservarExplicacao = false;
+  let comentarioEstruturado = false;
   let anulada = false;
   let estado: 'enun' | 'alt' | 'expl' = 'enun';
   let alvo: 'alt' | 'vf' | null = null;
@@ -137,6 +145,11 @@ function analisarLinhas(linhas: string[]): Analise {
 
   const marcadoresSoltos = alternativasSemPontuacao(linhas);
   for (const [indice, texto] of linhas.entries()) {
+    const original = markdown?.get(indice);
+    if (!texto) {
+      if (estado === 'expl' && preservarExplicacao && original !== undefined) explicacao.push(original);
+      continue;
+    }
     if (marcadoresSoltos.size && notaDeComentarioDoSite(texto)) {
       if (alternativas.length >= 3) {
         alvo = null;
@@ -157,9 +170,13 @@ function analisarLinhas(linhas: string[]): Analise {
       continue;
     }
     if (estado === 'expl') {
-      const g = !resposta ? RE_GABARITO_INLINE.exec(texto) : null;
+      comentarioEstruturado ||= preservarExplicacao && /^resumo do conte[uú]do:?$/i.test(texto);
+      // Em comentários estruturados, "Resposta correta: ..." é prosa.
+      const g = !resposta && (!comentarioEstruturado || /^gabarito(?: oficial)?\s*:\s*(?:[A-E]|[VF](?:-[VF])+|certo|errado)$/i.test(texto))
+        ? RE_GABARITO_INLINE.exec(texto)
+        : null;
       if (g) resposta = g[1].trim();
-      else explicacao.push(texto);
+      else explicacao.push(preservarExplicacao && original !== undefined ? original : texto);
       continue;
     }
 
@@ -173,7 +190,10 @@ function analisarLinhas(linhas: string[]): Analise {
     const e = RE_EXPLICACAO.exec(texto);
     if (e) {
       estado = 'expl';
-      if (e[1]) explicacao.push(e[1]);
+      const prefixoMd = original && RE_COMENTARIO_MD.exec(original);
+      preservarExplicacao ||= Boolean(prefixoMd);
+      const corpo = original && prefixoMd ? original.slice(prefixoMd[0].length) : e[1];
+      if (corpo) explicacao.push(corpo);
       continue;
     }
 
@@ -217,7 +237,7 @@ function analisarLinhas(linhas: string[]): Analise {
     }
   }
 
-  return { enunciado, alternativas, itensVf, resposta, explicacao, anulada };
+  return { enunciado, alternativas, itensVf, resposta, explicacao, preservarExplicacao, anulada };
 }
 
 function normalizarResposta(bruta: string, tipo: TipoQuestao, itensVf: ItemVf[]): string {
@@ -258,7 +278,7 @@ function montarBruta(
   gabaritoGlobal: Record<number, string>,
   caso: CasoCompartilhado | undefined,
 ): QuestaoBruta {
-  const a = analisarLinhas(bloco.linhas);
+  const a = analisarLinhas(bloco.linhas, bloco.markdown);
   const enunciadoTexto = reflow(a.enunciado);
   const respostaGlobal = gabaritoGlobal[bloco.numero] ?? "";
   const respostaBruta = (a.resposta || respostaGlobal).trim();
@@ -286,7 +306,7 @@ function montarBruta(
     alternativas,
     resposta: anulada ? "" : normalizarResposta(respostaBruta, tipo, a.itensVf),
     anulada,
-    explicacao: reflow(a.explicacao),
+    explicacao: a.preservarExplicacao ? a.explicacao.join('\n').trim() : reflow(a.explicacao),
     ...(bloco.area ? { area: bloco.area } : {}),
     ...(bloco.assunto ? { assunto: bloco.assunto } : {}),
     ...(bloco.tags?.length ? { tags: bloco.tags } : {}),
@@ -303,7 +323,7 @@ function montarBruta(
 /* ───────────── Auxiliares do laço principal ───────────── */
 
 function temAlternativaAAdiante(linhas: Linha[], i: number): boolean {
-  for (const linha of linhas.slice(i + 1).filter((l) => l.texto.trim() !== MARCADOR_DIVISOR).slice(0, 40)) {
+  for (const linha of linhas.slice(i + 1).filter((l) => l.texto.trim() && l.texto.trim() !== MARCADOR_DIVISOR).slice(0, 40)) {
     const m = RE_ALTERNATIVA.exec(linha.texto);
     if (m && (m[1] ?? m[2]).toUpperCase() === 'A') return true;
   }
@@ -329,7 +349,7 @@ function iniciaGabaritoGlobal(linhas: Linha[], i: number): boolean {
     .replace(/^[:\-–—\s]+/, '');
   if (resto) return ehLinhaDePares(resto) || extrairPares(resto).length >= 3;
 
-  const seguintes = linhas.slice(i + 1).filter((l) => l.texto.trim() !== MARCADOR_DIVISOR).slice(0, 6).map((l) => l.texto);
+  const seguintes = linhas.slice(i + 1).filter((l) => l.texto.trim() && l.texto.trim() !== MARCADOR_DIVISOR).slice(0, 6).map((l) => l.texto);
   if (seguintes.some((s) => ehLinhaDePares(s))) return true;
   return seguintes.length >= 2 && ehParUnico(seguintes[0]) && ehParUnico(seguintes[1]);
 }
@@ -361,7 +381,13 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
   for (let i = 0; i < linhas.length; i++) {
     const linha = linhas[i];
     const texto = linha.texto.trim();
-    if (!texto) continue;
+    if (!texto) {
+      if (atual && !casoPendente && !emGabarito && linha.markdownOriginal !== undefined) {
+        (atual.markdown ??= new Map()).set(atual.linhas.length, linha.markdownOriginal);
+        atual.linhas.push('');
+      }
+      continue;
+    }
     if (texto === MARCADOR_DIVISOR) {
       if (atual && !casoPendente && !emGabarito) atual.linhas.push(texto);
       continue;
@@ -493,6 +519,9 @@ export function parseQuestoes(linhas: Linha[], opcoes: OpcoesParse = {}): Result
       if (RE_REF_IMAGEM.test(texto)) casoPendente.paginaFigura ??= linha.pagina;
       if (casoPendente.linhas.length > 60) casoPendente = null; // descartado: o caso nunca terminou
     } else if (atual) {
+      if (linha.markdownOriginal !== undefined) {
+        (atual.markdown ??= new Map()).set(atual.linhas.length, linha.markdownOriginal);
+      }
       atual.linhas.push(texto);
       atual.paginas.fim = Math.max(atual.paginas.fim, linha.pagina);
       if (RE_REF_IMAGEM.test(texto)) atual.paginas.figura ??= linha.pagina;
